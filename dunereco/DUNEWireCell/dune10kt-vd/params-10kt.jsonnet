@@ -18,6 +18,19 @@ local pdvd_bottom_noise(gain) =
                 + " mV/fC.  Valid cold-electronics gain settings are"
                 + " 4.7/7.8/14/25 mV/fC; spectra files exist only for 7.8 and 14.");
 
+// Origin (distance from the collection plane where the paths start) and
+// nominal drift speed of the known field-response files, transcribed from the
+// files' "origin" and "speed".  WCT C++ reads them from the file itself
+// (OmnibusSigProc intrinsic offset, wclsDepoFluxWriter); the configuration
+// needs them for the response plane, OmnibusSigProc ctoffset and the
+// SimChannel window, see det.fr below.
+local fr_info = {
+    "protodunevd_FR_imbalance3p_260501.json.bz2": {
+        origin: 181.0*wc.mm, speed: 1.53*wc.mm/wc.us },
+    "dunevd-resp-isoc3views-18d92.json.bz2": {
+        origin: 189.2*wc.mm, speed: 1.6*wc.mm/wc.us },
+};
+
 function(params) base {
 
     local ncrm = if std.objectHas(params, 'ncrm') then params.ncrm else 320,
@@ -37,6 +50,23 @@ function(params) base {
         // CRMs are oneside anodes     
         
         response_plane: params.response_plane,
+
+        // Origin/speed of the field response (both drift volumes must use
+        // FRs with the same origin and speed).  The response plane must sit
+        // at the FR origin: the drifter stops depos there and the FR paths
+        // start there.  Errors out for an unknown FR file or a mismatch.
+        fr:: 
+            local frs = [ if std.objectHas(fr_info, f) then fr_info[f]
+                          else error "FD-VD: unknown field response file " + f
+                               + ": add its origin and speed to fr_info in params-10kt.jsonnet"
+                          for f in $.files.fields ];
+            local fr0 = frs[0];
+            if std.length([1 for fr in frs if fr != fr0]) > 0
+            then error "FD-VD: field responses differ in origin/speed: " + std.manifestJson($.files.fields)
+            else if std.abs(fr0.origin - self.response_plane) > 0.01*wc.mm
+            then error "FD-VD: response_plane = %g mm but field response origin = %g mm"
+                       % [self.response_plane/wc.mm, fr0.origin/wc.mm]
+            else fr0,
 
         local bot_crp_x = -651.90*wc.cm,
         local bot_resp_x = bot_crp_x+self.response_plane,
@@ -103,7 +133,10 @@ function(params) base {
         type: "JsonElecResponse",
         filename: "dunevd-coldbox-elecresp-top-psnorm_400.json.bz2",
         gain: elec_gain, // not used by JsonElecResponse
-        postgain: 1.36, // 11mV/fC, 1.94 -> 14mV/fC
+        // The file peaks at 7.2145 mV/fC (raw, 100 ns sampling), so
+        // postgain = gain / 7.2145 mV/fC: 1.5247 -> 11 mV/fC peak (10.86
+        // when sampled at 0.5 us), 1.36 -> 9.8 mV/fC, 1.94 -> 14 mV/fC.
+        postgain: 11.0 / 7.2145,
       },
     ],
     elec: $.elecs[0], // nominal
@@ -124,9 +157,22 @@ function(params) base {
         // "fixed" notion.
         local tick0_time = 0*wc.us,
 
-        // Open the ductor's gate a bit early.
+        // Open the ductor's gate early by the drift time from the response
+        // plane to the collection plane, so a depo that arrives at the
+        // collection plane at tick0_time is included.  The Reframer then
+        // drops the first response_nticks ticks.  response_nticks MUST be
+        // floor(): OmnibusSigProc shifts its output by the integer part
+        // (C++ int truncation) of (ctoffset + FR origin/FR speed)/tick =
+        // (response_plane/drift_speed)/tick, and the two cancel exactly only
+        // if both truncate.  The result is that SP output (and the
+        // SimChannel TDCs, see wcls-fdvd-sim-sigproc-common.jsonnet) is at
+        // the time the charge reaches the collection plane, to the tick.
+        // The cost: the ductor grid, hence RawDigit tick i, starts
+        // frac(response_plane/drift_speed/tick) ticks before tick0_time
+        // (0.231 us at 18.1 cm, 1.6056 mm/us); FrameSaver drops the frame
+        // time, so RawDigits carry this sub-tick phase silently.
         local response_time_offset = $.det.response_plane / $.lar.drift_speed,
-        local response_nticks = wc.roundToInt(response_time_offset / $.daq.tick),
+        local response_nticks = std.floor(response_time_offset / $.daq.tick),
 
         ductor : {
             nticks: $.daq.nticks + response_nticks,

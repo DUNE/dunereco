@@ -140,21 +140,24 @@ local planemap_ = {
       anodes: [wc.tn(anode) for anode in anodes],
       field_response: wc.tn(tools.field),
       tick: params.daq.tick,
-      window_start: 0,
+      // The writer times charge at the collection plane as (depo time at
+      // the response plane) + FR origin / FR speed, both read from the FR
+      // file (181 mm / 1.53 mm/us), bins it with `tick` from window_start,
+      // and TDC = bin - int(reference_time/tick).  SP (sp.jsonnet ctoffset)
+      // instead puts the charge at depo time + response_plane/drift_speed,
+      // R/1.53 - R/v = +5.57 us (11.14 ticks) earlier at R = 18.1 cm, v =
+      // 1.6056 mm/us (without a correction TDCs are ~11.6 ticks late,
+      // measured with WCT 0.38.1).  Apply the shift through window_start,
+      // not reference_time: the C++ stores reference_time/tick as an int
+      // (truncating 11.14 to 11, so TDCs ~0.14 tick late) and a negative
+      // TDC wraps around as unsigned.  With window_start the TDC is exactly
+      // floor((depo time + R/v)/tick), the SP tick, and charge before the
+      // readout window is dropped.
+      window_start: params.det.response_plane / params.det.fr.speed
+                    - params.det.response_plane / params.lar.drift_speed,
       window_duration: params.daq.readout_time,
       nsigma: 3.0,
-      // The writer times charge at the collection plane as depo time at the
-      // response plane + FR origin / FR speed (181 mm / 1.53 mm/us), while SP
-      // (sp.jsonnet ctoffset) uses the simulated drift speed.  Shift the
-      // SimChannel TDCs by the same amount so they line up with the SP
-      // signal: R/1.53 - R/v_drift = +5.57 us (11.1 ticks) for R = 18.1 cm,
-      // v_drift = 1.6056 mm/us (0.5 kV/cm, 87 K).  Without it the TDCs are
-      // 11.6 ticks late (measured, WCT 0.38.1).
-      // v8 GGD geometry: +5.57 us.  v6 geometry: also +5.57 us -- the shift
-      // depends only on the response plane, the FR and the drift speed, not
-      // on the wire positions (measured -11.6 ticks with v6 wires as well).
-      reference_time: params.det.response_plane / (1.53*wc.mm/wc.us)
-                      - params.det.response_plane / params.lar.drift_speed,
+      reference_time: 0,
       simchan_label: simchan_label,
       sed_label: fcl_params.input_depos_tag,
       sparse: sparse,
