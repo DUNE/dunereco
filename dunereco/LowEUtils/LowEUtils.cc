@@ -1558,13 +1558,13 @@ namespace lowe
     LikelihoodComputer &likelihoodComputer,
     bool debug)
   {
-    std::string sFlashMatching = "LowEUtils::MatchPDSFlash " + ProducerUtils::str(SolarClusterVector.size()) + " clusters and " + ProducerUtils::str(PDSFlashes.size()) + " flashes found in the event\n";
+    std::string sFlashMatching = "LowEUtils::MatchPDSFlashMLL " + ProducerUtils::str(SolarClusterVector.size()) + " clusters and " + ProducerUtils::str(PDSFlashes.size()) + " flashes found in the event\n";
     // get drift properties
     art::ServiceHandle<geo::Geometry> geom;
     auto const detProp = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataFor(evt, clockData);
     double driftLength = 0;
     double driftTime = 0; // in cm/us, but we will use it as a time variable
-    
+
     // Get geometry from the geometry service
     std::string geoName = geom->DetectorName();
     // Get the drift length from the geometry service
@@ -1589,7 +1589,7 @@ namespace lowe
     }
 
     sFlashMatching += "Drift length: " + ProducerUtils::str(driftLength) + " cm, Drift time: " + ProducerUtils::str(driftTime) + " us, Geometry: " + geoName + "\n";
-    
+
     // Match according to the main cluster time and position
     if (SolarClusterVector.empty() || PDSFlashes.empty()) {
         return -1; // No clusters or flashes to match
@@ -1599,10 +1599,10 @@ namespace lowe
     // Get the time and position of the main cluster
     double clusterTime = mainCluster->getAverageTime();
     double clusterCharge = mainCluster->getTotalCharge();
-    double clusterX = -1e6;    
+    double clusterX = -1e6;
     double clusterY = mainCluster->getY();
     double clusterZ = mainCluster->getZ();
-    
+
     int matchedFlashIndex = -1;
     double matchedFlashPE = 0.0;
     double matchedRecoX = -1e6;
@@ -1613,7 +1613,6 @@ namespace lowe
         // Reset cluster X for each flash
         const auto &flash = PDSFlashes[i];
         double flashPE = flash->TotalPE();
-        // double flashR = -1e6;
         // Check if the flash time is within the acceptable range
         double flashTime = flash->Time();
         double dT = clusterTime - flashTime; // Time difference between the cluster and the flash

@@ -10,13 +10,11 @@
 // Can be used as template for other LowEEvent producers (radiological, supernova) //
 /////////////////////////////////////////////////////////////////////////////////////
 
-#include "LikelihoodComputer.h"
-#include <cstddef>
-#include <filesystem>
 #ifndef SolarEvent_H
 #define SolarEvent_H 1
 
 #include "dunereco/LowEUtils/LowEEvent.h"
+#include "dunereco/LowEUtils/LikelihoodComputer.h"
 
 using namespace solar;
 using namespace producer;
@@ -42,11 +40,8 @@ namespace lowe
         std::string fGEANTLabel;    // Input tag for GEANT label
         std::string fClusterLabel;  // Input tag for LowECluster collection
         std::string fOpFlashLabel;  // Input tag for OpFlash collection
-        std::string fFlashMatchBy; //Choose the type of algorithm for the Flashmatch
-        // double      fElectronScintYield; // Electron scintillation yield (photons/MeV)
-        // std::string fVisibilityFilename;// Visibility file for likelihood flash matching
+        std::string fFlashMatchBy;  // Flash-matching algorithm ("maximum", "light_map" or "maximumlikelihood")
         LikelihoodComputer fLikelihoodComputer; // Likelihood computer for flash matching
-        
         bool fDebug;
         lowe::LowEUtils *lowe;
         producer::ProducerUtils *producer;
@@ -110,7 +105,7 @@ namespace lowe
     {
         // Reconfigure the parameters from the FHiCL file
     }
-    
+
     //--------------------------------------------------------------------------
     // Destructor
     SolarEvent::~SolarEvent()
@@ -212,7 +207,6 @@ namespace lowe
 
         sSolarEventFinding += "Found " + ProducerUtils::str(EventCandidateVector.size()) + " event candidates.\n";
 
-
         auto const detProp = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataFor(evt, clockData);
         fLikelihoodComputer.drift_velocity = float(detProp.DriftVelocity());
 
@@ -225,44 +219,40 @@ namespace lowe
             event.setPtrClusters(EventCandidateVector[i]); // Set the clusters from the vector of Ptr<solar::LowECluster>
             event.setPtrFlashes(FlashPtr); // Set the flashes from the vector of Ptr<recob::OpFlash>
 
-               
             int matchedFlashIndex = -1;
-            
-               if (!FlashPtr.empty()) {
-                   if (fFlashMatchBy=="SolarFlashMatch") {
-                       matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug);
-                    }
-                   else if (fFlashMatchBy == "likelihoodFlashMatch") {
-                       std::cout << "likelihoodFlashmatch!!! "<< std ::endl;
-                       matchedFlashIndex = lowe->MatchPDSFlashMLL(EventCandidateVector[i], FlashPtr, clockData, evt, fLikelihoodComputer, fDebug);
-                    }
-                
-                   if (matchedFlashIndex >= 0) {
-                       art::Ptr<recob::OpFlash> matchedFlashPtr = FlashPtr[matchedFlashIndex];
-                       event.setPtrMatchedFlash(matchedFlashPtr); // Set the matched flash from a Ptr<recob::OpFlash>
-                       sSolarEventFinding += "Matched flash index: " + ProducerUtils::str(matchedFlashIndex) + "\n";
-                    }
-                
-                   else {
-                       sSolarEventFinding += "No flash candidate matched to the cluster.\n";
-                    }
+
+            if (!FlashPtr.empty()) {
+                if (fFlashMatchBy == "SolarFlashMatch") {
+                    matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug);
+                }
+                else if (fFlashMatchBy == "likelihoodFlashMatch") {
+                    matchedFlashIndex = lowe->MatchPDSFlashMLL(EventCandidateVector[i], FlashPtr, clockData, evt, fLikelihoodComputer, fDebug);
                 }
 
-               else {
-                   sSolarEventFinding += "No OpFlashes available for matching.\n";
-               }
-
-               // Check that method isMatchedFlashValid() returns true
-               if (event.isMatchedFlashValid()) {
-                   sSolarEventFinding += "Matched flash is valid.\n";
+                if (matchedFlashIndex >= 0) {
+                    art::Ptr<recob::OpFlash> matchedFlashPtr = FlashPtr[matchedFlashIndex];
+                    event.setPtrMatchedFlash(matchedFlashPtr); // Set the matched flash from a Ptr<recob::OpFlash>
+                    sSolarEventFinding += "Matched flash index: " + ProducerUtils::str(matchedFlashIndex) + "\n";
                 }
 
-               else {
-                   sSolarEventErrors += "Matched flash is not valid.\n";
+                else {
+                    sSolarEventFinding += "No flash candidate matched to the cluster.\n";
                 }
-           
+            }
 
-            
+            else {
+                sSolarEventFinding += "No OpFlashes available for matching.\n";
+            }
+
+            // Check that method isMatchedFlashValid() returns true
+            if (event.isMatchedFlashValid()) {
+                sSolarEventFinding += "Matched flash is valid.\n";
+            }
+
+            else {
+                sSolarEventErrors += "Matched flash is not valid.\n";
+            }
+
             // Add the event to the SolarEventPtr vector
             SolarEventPtr->push_back(event);
         }

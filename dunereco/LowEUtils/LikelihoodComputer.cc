@@ -17,12 +17,10 @@ void LikelihoodComputer::setprivatemembers()
   tpc_min[0] = float(coor_dim[0]); tpc_min[1] = float(coor_dim[1]); tpc_min[2] = float(coor_dim[2]); // x,y,z
   tDimensions->GetEntry(1);
   tpc_max[0] = float(coor_dim[0]); tpc_max[1] = float(coor_dim[1]); tpc_max[2] = float(coor_dim[2]); // x,y,z
-  std::cout << "TPC min: " << tpc_min[0] << ", " << tpc_min[1] << ", " << tpc_min[2] << std::endl;
 
   if (geom_identifier == "dune10kt")        anode_x = tpc_max[0]+tpc_min[0];
   else if (geom_identifier == "dunevd10kt") anode_x = tpc_max[0];
   else throw std::runtime_error("LikelihoodComputer: unknown geom_identifier " + geom_identifier + ". Supported values are: dune10kt, dunevd10kt.");
-  std::cout << "Anode x = " << anode_x << std::endl;
   cryo_to_tpc = GetCryoToTPCMap(hgrid, tpc_min, tpc_max);
 
   TTree* photoVisMap = (TTree*)visibility_file->Get("photovisAr/photoVisMap");

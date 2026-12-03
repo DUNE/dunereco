@@ -121,14 +121,6 @@ public:
     setprivatemembers();
   } // LikelihoodComputer constructor
 
-  LikelihoodComputer CreateLikelihoodComputer(const double& fElectronScintYield, const std::string& fVisibilityFilename, double driftvelocity)
-  {
-    std::cout << fElectronScintYield << fVisibilityFilename << driftvelocity << std::endl;
-    std::cout << "\n\n----------------------------\n FIX THE CREATION OF THE LIKELIHOOD COMPURER \n dunereco/LowEUtils/LikelihoodComputer.f \n.-----------------------------\n\n" << std::endl;
-    LikelihoodComputer LC = LikelihoodComputer();
-    return LC;
-  }
-
 private:
   // take in input
   TString visibility_file_name;
