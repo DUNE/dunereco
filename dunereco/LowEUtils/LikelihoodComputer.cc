@@ -8,7 +8,7 @@ void LikelihoodComputer::setprivatemembers()
   hgrid[0] = (TH1D*)visibility_file->Get("photovisAr/hgrid0")->Clone("hclone_hgrid0");
   hgrid[1] = (TH1D*)visibility_file->Get("photovisAr/hgrid1")->Clone("hclone_hgrid1");
   hgrid[2] = (TH1D*)visibility_file->Get("photovisAr/hgrid2")->Clone("hclone_hgrid2");
-  voxel_width = 1.5*hgrid[0]->GetBinWidth(1); // HARD CODED: 1.5 factor to avoid edge effects in the visibility map
+  voxel_width = kVoxelEdgeFactor*hgrid[0]->GetBinWidth(1); // Margin to avoid edge effects in the visibility map
 
   TTree* tDimensions = (TTree*)visibility_file->Get("photovisAr/tDimensions");
   Double_t coor_dim[3] = {0.};
@@ -72,12 +72,12 @@ float LikelihoodComputer::GetNegativeLogLikelihoodMatch(const solar::LowECluster
     float voxel_vis = opDet_visMapDirect[tpc_index][idx_opdet];// + opDet_visMapReflct[tpc_index][idx_opdet];
 
     exp_ph = E_reco*LY_times_PDE*voxel_vis;
-    if(exp_ph==0) exp_ph = E_reco*LY_times_PDE*1.e-15;
+    if(exp_ph==0) exp_ph = E_reco*LY_times_PDE*kMinVisibility;
     float P_hit_mu = (exp_ph<xprob_max) ? g_he->Eval(exp_ph) : 1.; // Avoid weird extrapolation where we
     //                                                             // have no points in the efficiency graph,
     //                                                             // and just assume that the hit probability is 1 for very high expected PE.
-    if (P_hit_mu <= 0.) P_hit_mu = 1.e-4;
-    if (P_hit_mu >= 1.) P_hit_mu = 1. - 1.e-4;
+    if (P_hit_mu <= 0.) P_hit_mu = kHitProbEpsilon;
+    if (P_hit_mu >= 1.) P_hit_mu = 1. - kHitProbEpsilon;
 
     reco_pe = pds_cluster.PEs().at(idx_opdet);
 

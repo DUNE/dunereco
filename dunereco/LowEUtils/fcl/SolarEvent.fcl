@@ -32,8 +32,8 @@ solar_event_dune10kt_1x2x6:
     FlashMatchBy:            "light_map"     # Match flashes by residual. Alternative is to match by MaxFlashPE / maximumlikelihood
     FlashMatchByPELightMapExponent: 1        # Exponent for PE light map matching.
 
-    LikelihoodInputDir: "/exp/dune/data/users/fgalizzi/public/LikelihoodInputDir/" # Directory containing the MLL input file.root
-    TrendThreshold: 20.0                     # Transition value [PE] to use extrapolated PDF parameters in the maximumlikelihood alg.
+    # LikelihoodInputDir: ""                 # Required when FlashMatchBy is "maximumlikelihood": directory with the MLL_Parametrizer_*, MLL_Calibrator_* and dunevis_* input files.
+    TrendThreshold: 20.0                    # Transition value [PE] to use extrapolated PDF parameters in the maximumlikelihood alg.
     Debug: true
 }
 

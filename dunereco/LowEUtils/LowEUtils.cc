@@ -41,10 +41,7 @@ namespace lowe
     fAdjOpFlashMaxPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashMaxPELightMap", {})), // Light map file and histogram name for light map attenuation
     fAdjOpFlashPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashPELightMap", {})), // Light map file and histogram name for PE attenuation
     fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")), // Method to match flashes ("maximum" or "light_map" or "maximumlikelihood")
-    fLikelihoodInputDir(p.get<std::string>("LikelihoodInputDir", "/exp/dune/data/users/fgalizzi/public/LikelihoodInputDir/")), // Directory for likelihood input files
-    fTrendThreshold(p.get<double>("TrendThreshold", 20)), // Threshold for data->trend transition in likelihood computation
-    fFlashMatchByPELightMapExponent(p.get<float>("FlashMatchByPELightMapExponent", 1)),
-    
+    fFlashMatchByPELightMapExponent(p.get<float>("FlashMatchByPELightMapExponent", 1)), // 0 implies matching against absolute PE error, 1 against relative PE error, 2 adds an additional weight to higher PE flashes.
     producer(new ProducerUtils(p))
   {
     // Initialize the LowEUtils instance
@@ -1944,14 +1941,15 @@ float LowEUtils::GetLikelihoodFlashMatch(
   }
   
   void LowEUtils::SetLikelihoodComputer(
-    const double& fElectronScintYield,
+    const double& scint_yield,
+    const double& pde,
     const std::string& geom_identifier,
     LikelihoodComputer& likelihood_computer,
-    std::string input_dir,
+    const std::string& input_dir,
     double trend_thr,
-    double driftvelocity)
+    double drift_velocity)
   {
-    double LY_times_PDE = fElectronScintYield*0.03; // 3% PDE assumed
+    double LY_times_PDE = scint_yield*pde;
     TFile* parametrizer_file = TFile::Open((input_dir+"MLL_Parametrizer_"+geom_identifier+".root").c_str(), "READ");
     TF1* f_RecoExpDistr       = static_cast<TF1*>(parametrizer_file->Get("f_RecoExpDistr"));
     TF1* f_par1_trend         = static_cast<TF1*>(parametrizer_file->Get("f_par1_trend"));
@@ -1963,10 +1961,9 @@ float LowEUtils::GetLikelihoodFlashMatch(
     TFile* calib_file = TFile::Open((input_dir+"MLL_Calibrator_"+geom_identifier+".root").c_str(), "READ");
     TTree* calib_tree = static_cast<TTree*>(calib_file->Get("calib_tree"));
     Float_t calib_c = 0.;         Float_t calib_slope = 0.;
-    Float_t corr_lambda = 0.0;    Float_t drift_velocity = 0.0;
+    Float_t corr_lambda = 0.0;
     calib_tree->SetBranchAddress("calib_c", &calib_c);
     calib_tree->SetBranchAddress("calib_slope", &calib_slope);
-    calib_tree->SetBranchAddress("drift_velocity", &drift_velocity);
     calib_tree->SetBranchAddress("corr_lambda", &corr_lambda);
     calib_tree->GetEntry(0);
 
@@ -1978,7 +1975,7 @@ float LowEUtils::GetLikelihoodFlashMatch(
       f_RecoExpDistr,       // PDF for extrapolation
       f_par1_trend,         // Trend function for par1
       f_par2_trend,         // Trend function for par2
-      driftvelocity,         // Drift velocity
+      drift_velocity,        // Drift velocity [cm/us]
       g_par1,               // Graph for par1 values
       g_par2,               // Graph for par2 values
       trend_thr,             // Threshold for trend

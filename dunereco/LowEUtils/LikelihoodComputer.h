@@ -122,6 +122,11 @@ public:
   } // LikelihoodComputer constructor
 
 private:
+  // Numerical constants of the algorithm
+  static constexpr float kVoxelEdgeFactor = 1.5;    // Keep the vertex this many voxels away from the visibility-map edges
+  static constexpr float kMinVisibility   = 1.e-15; // Visibility floor, to avoid zero expected photons
+  static constexpr float kHitProbEpsilon  = 1.e-4;  // Keep the hit probability inside (0,1), so log() stays finite
+
   // take in input
   TString visibility_file_name;
   std::string geom_identifier;

@@ -283,13 +283,17 @@ namespace lowe
                 const float &MFlashNegativeLogLikelihood,
                 const float &OpFlashNegativeLogLikelihood);
         
+            // Build the LikelihoodComputer from the MLL input files in input_dir.
+            // scint_yield [photons/MeV], pde (photon-detection efficiency used in the simulation),
+            // drift_velocity [cm/us], trend_thr [PE].
             void SetLikelihoodComputer(
-                const double& fElectronScintYield,
+                const double& scint_yield,
+                const double& pde,
                 const std::string& geom_identifier,
                 LikelihoodComputer& likelihood_computer,
-                std::string input_dir,
+                const std::string& input_dir,
                 double trend_thr,
-                double driftvelocity);
+                double drift_velocity);
 
         // Declare member data here.
         private:
@@ -326,8 +330,6 @@ namespace lowe
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashMaxPELightMap; // Light map file and histogram name for light map attenuation
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashPELightMap;    // Light map file and histogram name for PE attenuation
             const std::string fFlashMatchBy;                   // Method to match flashes ("maximum" or "light_map" or "maximumlikelihood")
-            const std::string fLikelihoodInputDir;             // Directory for likelihood input files
-            const double fTrendThreshold;                      // Threshold for data->trend transition in likelihood computation
             const float fFlashMatchByPELightMapExponent;       // Exponent for PE weighting in light map flash matching
             std::unique_ptr<producer::ProducerUtils> producer; // Pointer to the ProducerUtils instance
     };
