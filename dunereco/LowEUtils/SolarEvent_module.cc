@@ -250,7 +250,7 @@ namespace lowe
         sSolarEventFinding += "Found " + ProducerUtils::str(EventCandidateVector.size()) + " event candidates.\n";
 
         auto const detProp = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataFor(evt, clockData);
-        fLikelihoodComputer.drift_velocity = float(detProp.DriftVelocity());
+        fLikelihoodComputer.SetDriftVelocity(float(detProp.DriftVelocity()));
 
         // Fill the LowEEvent object with the found clusters
         for (size_t i = 0; i < EventCandidateVector.size(); ++i)

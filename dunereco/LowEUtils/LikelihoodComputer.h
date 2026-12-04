@@ -1,5 +1,5 @@
-#ifndef FLASH_MATCHER_HPP
-#define FLASH_MATCHER_HPP
+#ifndef LIKELIHOODCOMPUTER_H
+#define LIKELIHOODCOMPUTER_H
 
 #include <TEfficiency.h>
 #include <TF1.h>
@@ -76,17 +76,10 @@ public:
 
   float E_reco;
   float x_reco;
-  float drift_velocity;
-  TGraphErrors* g_logms;
-  TGraphErrors* g_sigmas;
-  TF1* f_lognormal;
-  TF1* f_logms_trend;
-  TF1* f_sigmas_trend;
-  double trend_thr;
-  TEfficiency* he_hit_prob;
 
   float GetNegativeLogLikelihoodMatch(const solar::LowECluster &tpc_cluster,
                                       const recob::OpFlash &pds_cluster);
+  void SetDriftVelocity(float v) { drift_velocity = v; } // [cm/us]
   // Default constructor
   LikelihoodComputer() = default;
   // LikelihoodComputer constructor
@@ -127,6 +120,15 @@ private:
   static constexpr float kMinVisibility   = 1.e-15; // Visibility floor, to avoid zero expected photons
   static constexpr float kHitProbEpsilon  = 1.e-4;  // Keep the hit probability inside (0,1), so log() stays finite
 
+  float drift_velocity;
+  TGraphErrors* g_logms;
+  TGraphErrors* g_sigmas;
+  TF1* f_lognormal;
+  TF1* f_logms_trend;
+  TF1* f_sigmas_trend;
+  double trend_thr;
+  TEfficiency* he_hit_prob;
+
   // take in input
   TString visibility_file_name;
   std::string geom_identifier;
@@ -149,4 +151,4 @@ private:
   void setprivatemembers();
 }; // LikelihoodComputer
 
-#endif // FLASH_MATCHER_HPP
+#endif // LIKELIHOODCOMPUTER_H
