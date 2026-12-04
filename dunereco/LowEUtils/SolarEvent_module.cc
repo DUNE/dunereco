@@ -19,7 +19,6 @@
 #include "art/Framework/Principal/Run.h"
 #include "canvas/Persistency/Provenance/ProcessHistory.h"
 #include "fhiclcpp/ParameterSetRegistry.h"
-#include "lardata/DetectorInfoServices/LArPropertiesService.h"
 
 using namespace solar;
 using namespace producer;
@@ -41,9 +40,8 @@ namespace lowe
         void produce(art::Event &);
 
     private:
-        // Photon-detection efficiency used in the simulation, read from the
-        // configuration history stored in the input file.
-        double GetSimulationQuantumEfficiency(art::Run const &run) const;
+        // Simulation parameter read from the configuration history stored in the input file.
+        double GetSimulationParameter(art::Run const &run, std::string const &key) const;
 
         // The parameters we'll read from the .fcl file.
         std::string fSignalLabel;   // Input tag for MCTruth label
@@ -101,18 +99,17 @@ namespace lowe
     }
 
     //--------------------------------------------------------------------------
-    double SolarEvent::GetSimulationQuantumEfficiency(art::Run const &run) const
+    double SolarEvent::GetSimulationParameter(art::Run const &run, std::string const &key) const
     {
-        // Look for the value in the latest process that configured the optical-detector response
-        const std::string key = "services.OpDetResponseInterface.QuantumEfficiency";
+        // Look for the value in the latest process that has it in its configuration
         auto const &history = run.processHistory();
         for (auto it = history.rbegin(); it != history.rend(); ++it) {
             fhicl::ParameterSet pset;
             if (!fhicl::ParameterSetRegistry::get(it->parameterSetID(), pset)) continue;
-            double qe = 0.;
-            if (pset.get_if_present<double>(key, qe)) {
-                mf::LogInfo("SolarEvent") << "Using " << key << " = " << qe << " from process " << it->processName();
-                return qe;
+            double value = 0.;
+            if (pset.get_if_present<double>(key, value)) {
+                mf::LogInfo("SolarEvent") << "Using " << key << " = " << value << " from process " << it->processName();
+                return value;
             }
         }
         throw cet::exception("SolarEvent") << key << " not found in the configuration history of the input file.\n";
@@ -135,8 +132,8 @@ namespace lowe
         else {
           throw cet::exception("SolarEvent") << "Geometry " << geoName << " not supported. Only dune10kt and dunevd10kt are supported.\n";
         }
-        const double scintYield = art::ServiceHandle<detinfo::LArPropertiesService const>()->provider()->ElectronScintYield(); // [photons/MeV]
-        const double pde = GetSimulationQuantumEfficiency(run);
+        const double scintYield = GetSimulationParameter(run, "services.LArPropertiesService.ElectronScintYield"); // [photons/MeV]
+        const double pde = GetSimulationParameter(run, "services.OpDetResponseInterface.QuantumEfficiency");
         const double driftVelocity = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().DriftVelocity(); // [cm/us]
         lowe->SetLikelihoodComputer(scintYield, pde, geom_identifier, fLikelihoodComputer, fLikelihoodInputDir, fTrendThreshold, driftVelocity);
         fLikelihoodComputerSet = true;
