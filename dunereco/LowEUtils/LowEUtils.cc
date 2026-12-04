@@ -1689,6 +1689,7 @@ namespace lowe
         float NLL = likelihoodComputer.GetNegativeLogLikelihoodMatch(*mainCluster.get(), *flash.get());
 
         if (NLL < matchedNLL || matchedFlashIndex == -1) {
+            matchedNLL = NLL;
             matchedFlashPE = flashPE;
             matchedFlashIndex = i;
             matchedRecoX = clusterX;
@@ -1951,6 +1952,9 @@ float LowEUtils::GetLikelihoodFlashMatch(
   {
     double LY_times_PDE = scint_yield*pde;
     TFile* parametrizer_file = TFile::Open((input_dir+"MLL_Parametrizer_"+geom_identifier+".root").c_str(), "READ");
+    if (!parametrizer_file || parametrizer_file->IsZombie()) {
+      throw cet::exception("LowEUtils") << "Cannot open " << input_dir << "MLL_Parametrizer_" << geom_identifier << ".root\n";
+    }
     TF1* f_RecoExpDistr       = static_cast<TF1*>(parametrizer_file->Get("f_RecoExpDistr"));
     TF1* f_par1_trend         = static_cast<TF1*>(parametrizer_file->Get("f_par1_trend"));
     TF1* f_par2_trend         = static_cast<TF1*>(parametrizer_file->Get("f_par2_trend"));
@@ -1959,6 +1963,9 @@ float LowEUtils::GetLikelihoodFlashMatch(
     TEfficiency* he_hit_prob = static_cast<TEfficiency*>(parametrizer_file->Get("he_hit_prob"));
 
     TFile* calib_file = TFile::Open((input_dir+"MLL_Calibrator_"+geom_identifier+".root").c_str(), "READ");
+    if (!calib_file || calib_file->IsZombie()) {
+      throw cet::exception("LowEUtils") << "Cannot open " << input_dir << "MLL_Calibrator_" << geom_identifier << ".root\n";
+    }
     TTree* calib_tree = static_cast<TTree*>(calib_file->Get("calib_tree"));
     Float_t calib_c = 0.;         Float_t calib_slope = 0.;
     Float_t corr_lambda = 0.0;
@@ -1966,6 +1973,7 @@ float LowEUtils::GetLikelihoodFlashMatch(
     calib_tree->SetBranchAddress("calib_slope", &calib_slope);
     calib_tree->SetBranchAddress("corr_lambda", &corr_lambda);
     calib_tree->GetEntry(0);
+    calib_file->Close();
 
     likelihood_computer = LikelihoodComputer(
       TString((input_dir+"dunevis_"+geom_identifier+".root").c_str()),      // Visibility file name

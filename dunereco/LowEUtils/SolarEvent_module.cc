@@ -264,11 +264,11 @@ namespace lowe
             int matchedFlashIndex = -1;
 
             if (!FlashPtr.empty()) {
-                if (fFlashMatchBy == "SolarFlashMatch") {
-                    matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug);
-                }
-                else if (fFlashMatchBy == "likelihoodFlashMatch") {
+                if (fFlashMatchBy == "maximumlikelihood") {
                     matchedFlashIndex = lowe->MatchPDSFlashMLL(EventCandidateVector[i], FlashPtr, clockData, evt, fLikelihoodComputer, fDebug);
+                }
+                else { // "maximum" or "light_map", handled inside MatchPDSFlash
+                    matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug);
                 }
 
                 if (matchedFlashIndex >= 0) {

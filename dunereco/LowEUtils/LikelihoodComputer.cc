@@ -4,10 +4,14 @@
 void LikelihoodComputer::setprivatemembers()
 {
   TFile* visibility_file = TFile::Open(visibility_file_name, "READ");
+  if (!visibility_file || visibility_file->IsZombie()) {
+    throw std::runtime_error("LikelihoodComputer: cannot open visibility file " + std::string(visibility_file_name.Data()));
+  }
 
   hgrid[0] = (TH1D*)visibility_file->Get("photovisAr/hgrid0")->Clone("hclone_hgrid0");
   hgrid[1] = (TH1D*)visibility_file->Get("photovisAr/hgrid1")->Clone("hclone_hgrid1");
   hgrid[2] = (TH1D*)visibility_file->Get("photovisAr/hgrid2")->Clone("hclone_hgrid2");
+  for (auto h : hgrid) h->SetDirectory(nullptr); // Otherwise visibility_file->Close() deletes the clones
   voxel_width = kVoxelEdgeFactor*hgrid[0]->GetBinWidth(1); // Margin to avoid edge effects in the visibility map
 
   TTree* tDimensions = (TTree*)visibility_file->Get("photovisAr/tDimensions");
