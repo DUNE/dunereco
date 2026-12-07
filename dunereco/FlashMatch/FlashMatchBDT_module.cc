@@ -40,6 +40,7 @@
 
 #include "FlashMatchBDTAlg.h"
 
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -137,6 +138,10 @@ void FlashMatchBDT::produce(art::Event& evt)
   if (fBDTAlg.GetConfig().fallback_to_charge) {
     pfpToSpacePoint = std::make_unique<art::FindManyP<recob::SpacePoint>>(pfpHandle, evt, fSpacePointModuleLabel);
   }
+  std::map<size_t, size_t> selfToIndex;   // PFParticle::Self() -> index, to walk the hierarchy
+  for (size_t i = 0; i < pfpHandle->size(); ++i) {
+    selfToIndex[(*pfpHandle)[i].Self()] = i;
+  }
 
   art::PtrMaker<anab::T0> makeT0Ptr{evt};
 
@@ -161,25 +166,35 @@ void FlashMatchBDT::produce(art::Event& evt)
       }
     }
 
-    // 2. Try SpacePoint centroid fallback if vertex missing or invalid
+    // 2. Try SpacePoint centroid fallback if vertex missing or invalid. Pandora attaches the
+    //    SpacePoints to the daughters of the neutrino PFParticle, so the whole hierarchy is used.
     if (!has_charge && pfpToSpacePoint && pfpToSpacePoint->isValid()) {
-      const auto& spList = pfpToSpacePoint->at(iPfp);
-      if (!spList.empty()) {
-        double sum_y = 0.0;
-        double sum_z = 0.0;
-        size_t count = 0;
-        for (const auto& sp : spList) {
+      double sum_y = 0.0;
+      double sum_z = 0.0;
+      size_t count = 0;
+      std::vector<bool> visited(pfpHandle->size(), false);
+      std::vector<size_t> stack{iPfp};
+      while (!stack.empty()) {
+        const size_t j = stack.back();
+        stack.pop_back();
+        if (visited[j]) continue;
+        visited[j] = true;
+        for (const auto& sp : pfpToSpacePoint->at(j)) {
           if (sp) {
             sum_y += sp->XYZ()[1];
             sum_z += sp->XYZ()[2];
             ++count;
           }
         }
-        if (count > 0) {
-          charge_y = sum_y / static_cast<double>(count);
-          charge_z = sum_z / static_cast<double>(count);
-          has_charge = true;
+        for (const size_t d : (*pfpHandle)[j].Daughters()) {
+          const auto it = selfToIndex.find(d);
+          if (it != selfToIndex.end()) stack.push_back(it->second);
         }
+      }
+      if (count > 0) {
+        charge_y = sum_y / static_cast<double>(count);
+        charge_z = sum_z / static_cast<double>(count);
+        has_charge = true;
       }
     }
 
