@@ -7,14 +7,16 @@
  * \brief Pure C++ algorithmic engine for BDT-based charge-light matching in DUNE.
  *
  * Scores candidate flashes with an XGBoost BDT loaded from an external compact
- * binary asset and selects the highest-scoring one. The model inputs are given by
- * name in the configuration (Features), in the order the model was trained with;
- * the available features are listed in FlashMatchBDTAlg.cxx. They come from:
+ * binary asset and selects the highest-scoring one. The model file holds the names
+ * of its inputs, in model order, and the parameters that define them (PEThreshold,
+ * MinChannels, SpatialSigma, WideMinChannels; see scripts/export_bin_bdt.py), so a
+ * model always runs with the inputs it was trained with. The available features
+ * are listed in FlashMatchBDTAlg.cxx. They come from:
  *  - the recob::OpFlash (PE, centre, widths),
  *  - the OpHits of the flash (channel counts, PE sharing, hit-based widths, duration),
  *  - the set of candidates of the event (PE ranks, number of candidates),
  *  - a charge position (offsets between flash centre and vertex or charge centroid).
- * The detector-specific choices are thus configuration only.
+ * The detector-specific choices are thus the model file and a few options.
  *
  * \author Pierre Granger (pierre.granger@cern.ch)
  * \date 2026
@@ -25,6 +27,7 @@
 #include <cmath>
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 
 #include "fhiclcpp/ParameterSet.h"
 #include "lardataobj/RecoBase/OpFlash.h"
@@ -40,6 +43,12 @@ struct FlashHit {
   int channel = -1;
 };
 
+/// Feature values for candidates outside a PE ranking, and floor of the PE ratio.
+/// They are part of the trained models: changing them requires retraining.
+constexpr double kNotRanked = 999.;
+constexpr double kMinPERatio = 1e-6;
+constexpr double kMinLog10PERatio = -6.;   ///< log10(kMinPERatio)
+
 /// Observables of a candidate flash; hit-based ones are only filled when hits are given
 struct Candidate {
   int flash_idx = -1;        ///< Index in the OpFlash collection
@@ -49,8 +58,8 @@ struct Candidate {
   double hit_y_width = 0., hit_z_width = 0., duration = 0.;
   double frac_cathode = 0., frac_membrane_neg_y = 0., frac_membrane_pos_y = 0.;
   double frac_top1_channel = 0., frac_top3_channels = 0.;
-  double pe_rank = 999., log10_pe_ratio = -6.;             ///< among all candidates
-  double pe_rank_wide = 999., log10_pe_ratio_wide = -6.;   ///< among candidates with >= wide_min_channels
+  double pe_rank = kNotRanked, log10_pe_ratio = kMinLog10PERatio;             ///< among all candidates
+  double pe_rank_wide = kNotRanked, log10_pe_ratio_wide = kMinLog10PERatio;   ///< among candidates with >= WideMinChannels
 };
 
 struct MatchResult {
@@ -67,18 +76,12 @@ struct MatchResult {
 
 class FlashMatchBDTAlg {
 public:
+  /// Options; the features and the parameters that define them come from the model file
   struct Config {
-    std::string weight_file = "FlashMatch/bdt_augmented.bin"; ///< Path or filename of binary model weights
-    std::vector<std::string> features = {"log10_pe", "dy", "dz", "abs_dy", "abs_dz", "chi2", "chi",
-                                         "y_width", "z_width", "width_sum", "pe_rank", "log10_pe_ratio",
-                                         "n_candidates"};    ///< Model inputs, in model order
-    double pe_threshold = 100.0;                              ///< Minimum flash PE to consider as candidate
-    int min_channels = 0;                                     ///< Minimum distinct channels of a candidate (needs hits if > 0)
-    double spatial_sigma = 62.64;                             ///< Spatial resolution scale sigma [cm] (chi2, chi)
-    int wide_min_channels = 20;                               ///< Channels of the candidates ranked by pe_rank_wide
-    double cathode_x = -320.;                                 ///< PDs with x below this are on the cathode [cm] (frac_*)
-    double min_bdt_score = 0.30;                              ///< Minimum BDT score to declare a positive match
-    bool fallback_to_charge = true;                           ///< Allow fallback to charge centroid if no vertex
+    std::string weight_file;          ///< Path or filename of the binary model
+    double min_bdt_score = 0.;        ///< Minimum BDT score to declare a positive match
+    bool fallback_to_charge = false;  ///< Charge features: SpacePoint centroid if no vertex
+    double cathode_x = std::numeric_limits<double>::quiet_NaN();  ///< Hit features: PDs with x below this are on the cathode [cm]
   };
 
   FlashMatchBDTAlg();
@@ -94,7 +97,7 @@ public:
   bool UsesCharge() const { return fUsesCharge; }
 
   /**
-   * @brief Candidate flashes (>= pe_threshold PE and >= min_channels channels) and their observables.
+   * @brief Candidate flashes (>= PEThreshold PE and >= MinChannels channels) and their observables.
    *
    * @param flashes Input collection of recob::OpFlash
    * @param hits hits[i] are the OpHits of flashes[i]; required if UsesHits()
@@ -139,9 +142,15 @@ private:
 
   Config fConfig;
   BDTModel fModel;
-  std::vector<FeatureFn> fFeatures;   ///< resolved fConfig.features
+  std::vector<FeatureFn> fFeatures;   ///< resolved features of the model
   bool fUsesHits = false;
   bool fUsesCharge = false;
+  bool fUsesWideRank = false;         ///< pe_rank_wide or log10_pe_ratio_wide
+  // Parameters of the model file
+  double fPEThreshold = 0.;
+  int fMinChannels = 0;
+  double fSpatialSigma = std::numeric_limits<double>::quiet_NaN();
+  int fWideMinChannels = 0;
 };
 
 } // namespace flashmatch

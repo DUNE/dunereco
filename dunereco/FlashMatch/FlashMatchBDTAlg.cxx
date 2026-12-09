@@ -28,7 +28,7 @@ namespace {
 
   using In = FlashMatchBDTAlg::FeatureInput;
 
-  /// Available model inputs. A model lists the ones it was trained with (Features), in its order.
+  /// Available model inputs. A model file lists the ones it was trained with, in its order.
   const std::map<std::string, FeatureDef>& FeatureTable()
   {
     static const std::map<std::string, FeatureDef> table = {
@@ -121,7 +121,7 @@ namespace {
     for (size_t r = 0; r < order.size(); ++r) {
       Candidate& c = cands[order[r]];
       c.*rank = static_cast<double>(r);
-      c.*ratio = std::log10(std::max(c.pe / pe_max, 1e-6));
+      c.*ratio = std::log10(std::max(c.pe / pe_max, kMinPERatio));
     }
   }
 
@@ -144,18 +144,19 @@ FlashMatchBDTAlg::FlashMatchBDTAlg(const Config& config)
 
 void FlashMatchBDTAlg::Configure(const fhicl::ParameterSet& pset)
 {
-  const Config def;
-  fConfig.weight_file = pset.get<std::string>("WeightFile", def.weight_file);
-  fConfig.features = pset.get<std::vector<std::string>>("Features", def.features);
-  fConfig.pe_threshold = pset.get<double>("PEThreshold", def.pe_threshold);
-  fConfig.min_channels = pset.get<int>("MinChannels", def.min_channels);
-  fConfig.spatial_sigma = pset.get<double>("SpatialSigma", def.spatial_sigma);
-  fConfig.wide_min_channels = pset.get<int>("WideMinChannels", def.wide_min_channels);
-  fConfig.cathode_x = pset.get<double>("CathodeX", def.cathode_x);
-  fConfig.min_bdt_score = pset.get<double>("MinBDTScore", def.min_bdt_score);
-  fConfig.fallback_to_charge = pset.get<bool>("FallbackToCharge", def.fallback_to_charge);
-
+  for (auto const& key : {"Features", "PEThreshold", "MinChannels", "SpatialSigma", "WideMinChannels"}) {
+    if (pset.has_key(key)) {
+      throw cet::exception("FlashMatchBDTAlg") << key << " is not a configuration parameter: it is set by the model file"
+                                               << " (see scripts/export_bin_bdt.py)\n";
+    }
+  }
+  fConfig = Config{};
+  fConfig.weight_file = pset.get<std::string>("WeightFile");
+  fConfig.min_bdt_score = pset.get<double>("MinBDTScore");
   Setup();
+  // Options that only apply to some models are required when they apply
+  if (fUsesCharge) fConfig.fallback_to_charge = pset.get<bool>("FallbackToCharge");
+  if (fUsesHits) fConfig.cathode_x = pset.get<double>("CathodeX");
 }
 
 void FlashMatchBDTAlg::Configure(const Config& config)
@@ -166,34 +167,54 @@ void FlashMatchBDTAlg::Configure(const Config& config)
 
 void FlashMatchBDTAlg::Setup()
 {
+  if (!fModel.Load(fConfig.weight_file)) {
+    throw cet::exception("FlashMatchBDTAlg") << "Cannot load the BDT model \"" << fConfig.weight_file
+                                             << "\" (searched as given, then in FW_SEARCH_PATH and FHICL_FILE_PATH)\n";
+  }
+
+  // Features of the model
   fFeatures.clear();
-  fUsesHits = fConfig.min_channels > 0;
+  fUsesHits = false;
   fUsesCharge = false;
-  for (auto const& name : fConfig.features) {
+  fUsesWideRank = false;
+  for (auto const& name : fModel.FeatureNames()) {
     auto const it = FeatureTable().find(name);
     if (it == FeatureTable().end()) {
       cet::exception e("FlashMatchBDTAlg");
-      e << "Unknown feature \"" << name << "\". Available:";
+      e << "Unknown feature \"" << name << "\" in " << fConfig.weight_file << ". Available:";
       for (auto const& f : FeatureTable()) e << " " << f.first;
       throw e << "\n";
     }
     fFeatures.push_back(it->second.value);
     fUsesHits |= it->second.source == Source::Hits;
     fUsesCharge |= it->second.source == Source::Charge;
+    fUsesWideRank |= name == "pe_rank_wide" || name == "log10_pe_ratio_wide";
   }
 
-  if (!fModel.Load(fConfig.weight_file)) {
-    throw cet::exception("FlashMatchBDTAlg") << "Cannot load the BDT model \"" << fConfig.weight_file
-                                             << "\" (searched as given, then in FW_SEARCH_PATH and FHICL_FILE_PATH)\n";
+  // Parameters of the model: those its features need are required, unknown ones refused
+  std::map<std::string, double> params = fModel.Parameters();
+  auto take = [&params, this](std::string const& name, bool required) {
+    auto const it = params.find(name);
+    if (it == params.end()) {
+      if (required) {
+        throw cet::exception("FlashMatchBDTAlg") << fConfig.weight_file << " has no parameter " << name << "\n";
+      }
+      return std::numeric_limits<double>::quiet_NaN();
+    }
+    const double value = it->second;
+    params.erase(it);
+    return value;
+  };
+  fPEThreshold = take("PEThreshold", true);
+  fMinChannels = static_cast<int>(take("MinChannels", true));
+  fSpatialSigma = take("SpatialSigma", fUsesCharge);
+  const double wide_min_channels = take("WideMinChannels", fUsesWideRank);
+  fWideMinChannels = fUsesWideRank ? static_cast<int>(wide_min_channels) : 0;
+  if (!params.empty()) {
+    throw cet::exception("FlashMatchBDTAlg") << fConfig.weight_file << " has an unknown parameter "
+                                             << params.begin()->first << "\n";
   }
-  if (fModel.FeatureNames() != fConfig.features) {
-    cet::exception e("FlashMatchBDTAlg");
-    e << "The configured features differ from those of " << fConfig.weight_file << "\n  model:     ";
-    for (auto const& f : fModel.FeatureNames()) e << " " << f;
-    e << "\n  configured:";
-    for (auto const& f : fConfig.features) e << " " << f;
-    throw e << "\n";
-  }
+  fUsesHits |= fMinChannels > 0;
 }
 
 std::vector<Candidate> FlashMatchBDTAlg::SelectCandidates(const std::vector<recob::OpFlash>& flashes,
@@ -205,7 +226,7 @@ std::vector<Candidate> FlashMatchBDTAlg::SelectCandidates(const std::vector<reco
   std::vector<Candidate> cands;
   for (size_t i = 0; i < flashes.size(); ++i) {
     const auto& f = flashes[i];
-    if (f.TotalPE() < fConfig.pe_threshold) continue;
+    if (f.TotalPE() < fPEThreshold) continue;
     Candidate c;
     c.flash_idx = static_cast<int>(i);
     c.time = f.Time();
@@ -215,13 +236,13 @@ std::vector<Candidate> FlashMatchBDTAlg::SelectCandidates(const std::vector<reco
     c.y_width = f.YWidth();
     c.z_width = f.ZWidth();
     if (fUsesHits) SummariseHits((*hits)[i], fConfig.cathode_x, c);
-    if (c.n_channels < fConfig.min_channels) continue;
+    if (c.n_channels < fMinChannels) continue;
     cands.push_back(c);
   }
   Rank(cands, std::vector<bool>(cands.size(), true), &Candidate::pe_rank, &Candidate::log10_pe_ratio);
-  if (fUsesHits) {
+  if (fUsesWideRank) {
     std::vector<bool> wide(cands.size());
-    for (size_t i = 0; i < cands.size(); ++i) wide[i] = cands[i].n_channels >= fConfig.wide_min_channels;
+    for (size_t i = 0; i < cands.size(); ++i) wide[i] = cands[i].n_channels >= fWideMinChannels;
     Rank(cands, wide, &Candidate::pe_rank_wide, &Candidate::log10_pe_ratio_wide);
   }
   return cands;
@@ -254,7 +275,7 @@ MatchResult FlashMatchBDTAlg::Match(const std::vector<Candidate>& candidates,
   std::vector<float> x(fFeatures.size());
   for (int k = 0; k < n_cand; ++k) {
     const Candidate& c = candidates[k];
-    const In in{c, fUsesCharge ? c.y - charge_y : 0., fUsesCharge ? c.z - charge_z : 0., fConfig.spatial_sigma, n_cand};
+    const In in{c, fUsesCharge ? c.y - charge_y : 0., fUsesCharge ? c.z - charge_z : 0., fSpatialSigma, n_cand};
     for (size_t j = 0; j < fFeatures.size(); ++j) {
       x[j] = static_cast<float>(fFeatures[j](in));
       if (!std::isfinite(x[j])) x[j] = 0.0f;   // mimics np.nan_to_num
@@ -275,7 +296,7 @@ MatchResult FlashMatchBDTAlg::Match(const std::vector<Candidate>& candidates,
     if (fUsesCharge) {
       result.dy = c.y - charge_y;
       result.dz = c.z - charge_z;
-      const double a = result.dy / fConfig.spatial_sigma, b = result.dz / fConfig.spatial_sigma;
+      const double a = result.dy / fSpatialSigma, b = result.dz / fSpatialSigma;
       result.chi2 = a * a + b * b;
     }
     result.matched = best_score >= fConfig.min_bdt_score;

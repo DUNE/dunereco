@@ -7,18 +7,14 @@
 
 BEGIN_PROLOG
 
-# Features: the model inputs, by name, in the order the model was trained with
-# (available names in FlashMatchBDTAlg.cxx); the job stops if they differ from the names
-# stored in the model file. Hit-based features make the module read
-# the OpFlash-OpHit associations; charge features make it match each PFParticle.
+# The model file holds the names of its inputs and the parameters that define them
+# (PEThreshold, MinChannels, SpatialSigma, WideMinChannels; see scripts/export_bin_bdt.py).
+# Hit-based features make the module read the OpFlash-OpHit associations and need CathodeX;
+# charge features make it match each PFParticle and need FallbackToCharge.
 
 standard_flashmatchbdtalg:
 {
     WeightFile:        "FlashMatch/bdt_augmented.bin"
-    Features:          [ "log10_pe", "dy", "dz", "abs_dy", "abs_dz", "chi2", "chi",
-                         "y_width", "z_width", "width_sum", "pe_rank", "log10_pe_ratio", "n_candidates" ]
-    PEThreshold:       100.0   # Minimum flash PE for candidate selection
-    SpatialSigma:      62.64   # Spatial resolution scale sigma [cm]
     MinBDTScore:       0.30    # Minimum BDT probability to accept match
     FallbackToCharge:  true    # Fallback to SpacePoint centroid if vertex missing
 }
@@ -44,13 +40,6 @@ dune10kt_flashmatchbdt: @local::standard_flashmatchbdt
 dunefdvd_flashmatchbdtalg:
 {
     WeightFile:        "FlashMatch/bdt_vd_light.bin"
-    Features:          [ "log10_pe", "n_channels", "n_hits", "y", "z", "hit_y_width", "hit_z_width",
-                         "frac_cathode", "frac_membrane_neg_y", "frac_membrane_pos_y",
-                         "frac_top1_channel", "frac_top3_channels", "duration",
-                         "pe_rank", "log10_pe_ratio", "pe_rank_wide", "log10_pe_ratio_wide", "n_candidates" ]
-    PEThreshold:       50.0
-    MinChannels:       3
-    WideMinChannels:   20
     CathodeX:          -320.0
     MinBDTScore:       0.0     # the highest-scoring candidate is always kept (as validated)
 }
