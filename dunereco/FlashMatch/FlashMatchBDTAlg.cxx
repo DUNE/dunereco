@@ -88,6 +88,10 @@ namespace {
       else memR += h.pe;
       chpe[h.channel] += h.pe;
     }
+    c.n_channels = static_cast<int>(chpe.size());
+    c.duration = hits.back().time - hits.front().time;
+    // Without PE, the PE-weighted widths and fractions stay 0 (not expected in practice)
+    if (pe <= 0.) return;
     const double my = sy / pe, mz = sz / pe;
     double vy = 0., vz = 0.;
     for (auto const& h : hits) {
@@ -99,13 +103,11 @@ namespace {
     c.frac_cathode = cath / pe;
     c.frac_membrane_neg_y = memL / pe;
     c.frac_membrane_pos_y = memR / pe;
-    c.n_channels = static_cast<int>(chpe.size());
     std::vector<double> top;
     for (auto const& ch : chpe) top.push_back(ch.second);
     std::sort(top.begin(), top.end(), std::greater<>());
     c.frac_top1_channel = top[0] / pe;
     c.frac_top3_channels = (top[0] + (top.size() > 1 ? top[1] : 0.) + (top.size() > 2 ? top[2] : 0.)) / pe;
-    c.duration = hits.back().time - hits.front().time;
   }
 
   /// PE rank (0 = brightest) and log10(PE / brightest) among the selected candidates

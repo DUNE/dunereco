@@ -6,6 +6,7 @@ cet_build_plugin(FlashMatchBDT art::EDProducer
   LIBRARIES PRIVATE
   larcore::Geometry_Geometry_service
   larcorealg::Geometry
+  lardataalg::UtilitiesHeaders
   cetlib_except::cetlib_except
   lardataobj::AnalysisBase
   lardataobj::RecoBase

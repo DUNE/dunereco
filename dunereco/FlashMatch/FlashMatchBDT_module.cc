@@ -37,6 +37,7 @@
 #include "larcorealg/Geometry/GeometryCore.h"
 #include "larcorealg/Geometry/OpDetGeo.h"
 #include "larcorealg/Geometry/TPCGeo.h"
+#include "lardataalg/Utilities/quantities/spacetime.h"
 #include "lardataobj/AnalysisBase/T0.h"
 #include "lardataobj/RecoBase/OpFlash.h"
 #include "lardataobj/RecoBase/OpHit.h"
@@ -54,6 +55,15 @@
 namespace flashmatch {
 
 namespace {
+
+  /// T0 of a matched flash, with the BDT score as confidence. anab::T0 is in ns, recob::OpFlash in us.
+  anab::T0 MakeT0(MatchResult const& res, int id)
+  {
+    using util::quantities::microsecond;
+    using util::quantities::nanosecond;
+    const nanosecond time = microsecond{res.flash_time}.convertInto<nanosecond>();
+    return anab::T0(time.value(), 1, res.flash_idx, id, res.bdt_score);
+  }
 
   /// Whether the PD centred at p is on a TPC cathode: the face of the TPC active volumes nearest to it is a cathode
   bool OnCathode(geo::GeometryCore const& geom, geo::Point_t const& p)
@@ -223,11 +233,9 @@ void FlashMatchBDT::produce(art::Event& evt)
     // Run matching algorithm
     MatchResult res = fBDTAlg.Match(candidates, charge->first, charge->second, true);
 
-    if (res.matched && res.flash_idx >= 0 && res.flash_idx < static_cast<int>(flashHandle->size())) {
-      const double t0_ns = res.flash_time * 1.0e3; // convert us to ns
+    if (res.matched) {
       const int t0_id = static_cast<int>(t0Col->size());
-
-      t0Col->emplace_back(t0_ns, 1, res.flash_idx, t0_id, res.bdt_score);
+      t0Col->push_back(MakeT0(res, t0_id));
 
       art::Ptr<anab::T0> t0Ptr = makeT0Ptr(t0_id);
       art::Ptr<recob::PFParticle> pfpPtr(pfpHandle, iPfp);
@@ -236,10 +244,10 @@ void FlashMatchBDT::produce(art::Event& evt)
       pfpT0Assn->addSingle(pfpPtr, t0Ptr);
       t0FlashAssn->addSingle(t0Ptr, flashPtr);
 
-      mf::LogInfo("FlashMatchBDT") << "Matched PFParticle #" << pfp.Self()
-                                   << " to OpFlash #" << res.flash_idx
-                                   << " (T0 = " << t0_ns << " ns, BDT = " << res.bdt_score
-                                   << ", PE = " << res.pe << ", chi2 = " << res.chi2 << ")";
+      mf::LogDebug("FlashMatchBDT") << "Matched PFParticle #" << pfp.Self()
+                                    << " to OpFlash #" << res.flash_idx
+                                    << " (T0 = " << t0Col->back().Time() << " ns, BDT = " << res.bdt_score
+                                    << ", PE = " << res.pe << ", chi2 = " << res.chi2 << ")";
     }
   }
 
@@ -287,17 +295,16 @@ void FlashMatchBDT::StoreEventT0(art::Event const& evt,
   }
   if (pfps.empty() && !fMatchWithoutPFParticle) return;
 
-  const double t0_ns = res.flash_time * 1.0e3; // convert us to ns
-  t0Col.emplace_back(t0_ns, 1, res.flash_idx, 0, res.bdt_score);
+  t0Col.push_back(MakeT0(res, 0));
   art::Ptr<anab::T0> t0Ptr = art::PtrMaker<anab::T0>{evt}(0);
   t0FlashAssn.addSingle(t0Ptr, art::Ptr<recob::OpFlash>(flashHandle, res.flash_idx));
   for (auto const& pfp : pfps) {
     pfpT0Assn.addSingle(pfp, t0Ptr);
   }
 
-  mf::LogInfo("FlashMatchBDT") << "Matched OpFlash #" << res.flash_idx << " (T0 = " << t0_ns
-                               << " ns, BDT = " << res.bdt_score << ", PE = " << res.pe << ") to "
-                               << pfps.size() << " PFParticle(s)";
+  mf::LogDebug("FlashMatchBDT") << "Matched OpFlash #" << res.flash_idx << " (T0 = " << t0Col.back().Time()
+                                << " ns, BDT = " << res.bdt_score << ", PE = " << res.pe << ") to "
+                                << pfps.size() << " PFParticle(s)";
 }
 
 } // namespace flashmatch
