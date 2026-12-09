@@ -35,12 +35,16 @@
 
 namespace flashmatch {
 
+/// Location of a photon detector: on a TPC cathode, or elsewhere below or above the detector centre in y
+enum class PDRegion { Cathode, NegY, PosY };
+
 /// One OpHit of a flash, at the centre of its photon detector
 struct FlashHit {
   double pe = 0.;
   double time = 0.;              ///< PeakTime [us]
-  double x = 0., y = 0., z = 0.; ///< PD centre [cm]
+  double y = 0., z = 0.;         ///< PD centre [cm]
   int channel = -1;
+  PDRegion region = PDRegion::NegY;
 };
 
 /// Feature values for candidates outside a PE ranking, and floor of the PE ratio.
@@ -81,7 +85,6 @@ public:
     std::string weight_file;          ///< Path or filename of the binary model
     double min_bdt_score = 0.;        ///< Minimum BDT score to declare a positive match
     bool fallback_to_charge = false;  ///< Charge features: SpacePoint centroid if no vertex
-    double cathode_x = std::numeric_limits<double>::quiet_NaN();  ///< Hit features: PDs with x below this are on the cathode [cm]
   };
 
   FlashMatchBDTAlg();

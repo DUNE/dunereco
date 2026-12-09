@@ -72,7 +72,7 @@ namespace {
   }
 
   /// Hit-based observables of a flash
-  void SummariseHits(std::vector<FlashHit> hits, double cathode_x, Candidate& c)
+  void SummariseHits(std::vector<FlashHit> hits, Candidate& c)
   {
     c.n_hits = static_cast<int>(hits.size());
     if (hits.empty()) return;
@@ -83,8 +83,8 @@ namespace {
       pe += h.pe;
       sy += h.pe * h.y;
       sz += h.pe * h.z;
-      if (h.x < cathode_x) cath += h.pe;
-      else if (h.y < 0.) memL += h.pe;
+      if (h.region == PDRegion::Cathode) cath += h.pe;
+      else if (h.region == PDRegion::NegY) memL += h.pe;
       else memR += h.pe;
       chpe[h.channel] += h.pe;
     }
@@ -150,13 +150,15 @@ void FlashMatchBDTAlg::Configure(const fhicl::ParameterSet& pset)
                                                << " (see scripts/export_bin_bdt.py)\n";
     }
   }
+  if (pset.has_key("CathodeX")) {
+    throw cet::exception("FlashMatchBDTAlg") << "CathodeX is not a configuration parameter: the cathode is taken from the geometry\n";
+  }
   fConfig = Config{};
   fConfig.weight_file = pset.get<std::string>("WeightFile");
   fConfig.min_bdt_score = pset.get<double>("MinBDTScore");
   Setup();
-  // Options that only apply to some models are required when they apply
+  // Only applies to models with charge features, for which it is required
   if (fUsesCharge) fConfig.fallback_to_charge = pset.get<bool>("FallbackToCharge");
-  if (fUsesHits) fConfig.cathode_x = pset.get<double>("CathodeX");
 }
 
 void FlashMatchBDTAlg::Configure(const Config& config)
@@ -235,7 +237,7 @@ std::vector<Candidate> FlashMatchBDTAlg::SelectCandidates(const std::vector<reco
     c.z = f.ZCenter();
     c.y_width = f.YWidth();
     c.z_width = f.ZWidth();
-    if (fUsesHits) SummariseHits((*hits)[i], fConfig.cathode_x, c);
+    if (fUsesHits) SummariseHits((*hits)[i], c);
     if (c.n_channels < fMinChannels) continue;
     cands.push_back(c);
   }

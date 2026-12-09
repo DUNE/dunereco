@@ -9,8 +9,8 @@ BEGIN_PROLOG
 
 # The model file holds the names of its inputs and the parameters that define them
 # (PEThreshold, MinChannels, SpatialSigma, WideMinChannels; see scripts/export_bin_bdt.py).
-# Hit-based features make the module read the OpFlash-OpHit associations and need CathodeX;
-# charge features make it match each PFParticle and need FallbackToCharge.
+# Hit-based features make the module read the OpFlash-OpHit associations and locate their PDs
+# with the geometry; charge features make it match each PFParticle and need FallbackToCharge.
 
 standard_flashmatchbdtalg:
 {
@@ -40,7 +40,6 @@ dune10kt_flashmatchbdt: @local::standard_flashmatchbdt
 dunefdvd_flashmatchbdtalg:
 {
     WeightFile:        "FlashMatch/bdt_vd_light.bin"
-    CathodeX:          -320.0
     MinBDTScore:       0.0     # the highest-scoring candidate is always kept (as validated)
 }
 

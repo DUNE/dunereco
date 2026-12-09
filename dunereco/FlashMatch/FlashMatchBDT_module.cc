@@ -9,7 +9,8 @@
  *
  * What is read follows from the configured features: the OpHits of each flash
  * (OpFlash-OpHit associations of the flash producer) only if hit-based features
- * are used. If the features use a charge position, each primary PFParticle is
+ * are used; their PDs are then located with the geometry (on a TPC cathode, or below
+ * or above the detector centre). If the features use a charge position, each primary PFParticle is
  * matched with its vertex (or SpacePoint centroid). Otherwise the match is the same
  * for all PFParticles: one T0 per event, associated with every primary PFParticle,
  * and kept without PFParticle if MatchWithoutPFParticle is set.
@@ -26,11 +27,16 @@
 #include "art/Persistency/Common/PtrMaker.h"
 #include "canvas/Persistency/Common/FindManyP.h"
 #include "canvas/Utilities/InputTag.h"
+#include "cetlib_except/exception.h"
 #include "fhiclcpp/ParameterSet.h"
 #include "messagefacility/MessageLogger/MessageLogger.h"
 
+#include "larcore/CoreUtils/ServiceUtil.h"
+#include "larcore/Geometry/Geometry.h"
 #include "larcore/Geometry/WireReadout.h"
+#include "larcorealg/Geometry/GeometryCore.h"
 #include "larcorealg/Geometry/OpDetGeo.h"
+#include "larcorealg/Geometry/TPCGeo.h"
 #include "lardataobj/AnalysisBase/T0.h"
 #include "lardataobj/RecoBase/OpFlash.h"
 #include "lardataobj/RecoBase/OpHit.h"
@@ -40,11 +46,59 @@
 
 #include "FlashMatchBDTAlg.h"
 
+#include <algorithm>
+#include <limits>
 #include <map>
 #include <memory>
 #include <vector>
 
 namespace flashmatch {
+
+namespace {
+
+  /// Whether the PD centred at p is on a TPC cathode: the face of the TPC active volumes nearest to it is a cathode
+  bool OnCathode(geo::GeometryCore const& geom, geo::Point_t const& p)
+  {
+    auto outside = [](double v, double lo, double hi) { return v < lo ? v - lo : (v > hi ? v - hi : 0.); };
+    double nearest = std::numeric_limits<double>::max();
+    bool cathode = false;
+    for (auto const& tpc : geom.Iterate<geo::TPCGeo>()) {
+      auto const& box = tpc.ActiveBoundingBox();
+      const geo::Vector_t out{outside(p.X(), box.MinX(), box.MaxX()), outside(p.Y(), box.MinY(), box.MaxY()),
+                              outside(p.Z(), box.MinZ(), box.MaxZ())};
+      if (out.R() >= nearest) continue;
+      nearest = out.R();
+      const double along = out.Dot(tpc.DriftDir());   // < 0 on the cathode side
+      cathode = along < 0. && 2. * along * along > out.Mag2();
+    }
+    return cathode;
+  }
+
+  /// The PD of each op channel (index), at its centre: on a cathode, or below or above the detector centre in y
+  std::vector<FlashHit> PDsOfOpChannels()
+  {
+    auto const& geom = *lar::providerFrom<geo::Geometry>();
+    auto const& wireReadout = art::ServiceHandle<geo::WireReadout const>()->Get();
+    double ymin = std::numeric_limits<double>::max(), ymax = std::numeric_limits<double>::lowest();
+    for (auto const& tpc : geom.Iterate<geo::TPCGeo>()) {
+      ymin = std::min(ymin, tpc.ActiveBoundingBox().MinY());
+      ymax = std::max(ymax, tpc.ActiveBoundingBox().MaxY());
+    }
+    const double ycentre = 0.5 * (ymin + ymax);
+    std::vector<FlashHit> pds(wireReadout.MaxOpChannel() + 1);
+    for (unsigned int ch = 0; ch < pds.size(); ++ch) {
+      if (!wireReadout.IsValidOpChannel(ch)) continue;
+      auto const c = wireReadout.OpDetGeoFromOpChannel(ch).GetCenter();
+      FlashHit& pd = pds[ch];
+      pd.y = c.Y();
+      pd.z = c.Z();
+      pd.channel = static_cast<int>(ch);
+      pd.region = OnCathode(geom, c) ? PDRegion::Cathode : (c.Y() < ycentre ? PDRegion::NegY : PDRegion::PosY);
+    }
+    return pds;
+  }
+
+} // namespace
 
 class FlashMatchBDT : public art::EDProducer {
 public:
@@ -74,6 +128,7 @@ private:
   bool fMatchWithoutPFParticle;   ///< Without charge features: keep the T0 of events without PFParticle
 
   FlashMatchBDTAlg fBDTAlg;
+  std::vector<FlashHit> fOpChannelPDs;   ///< Hit features: PD of each op channel (see PDsOfOpChannels)
 };
 
 FlashMatchBDT::FlashMatchBDT(fhicl::ParameterSet const& p)
@@ -85,6 +140,7 @@ FlashMatchBDT::FlashMatchBDT(fhicl::ParameterSet const& p)
   , fMatchWithoutPFParticle(p.get<bool>("MatchWithoutPFParticle", false))
   , fBDTAlg(p.get<fhicl::ParameterSet>("BDTAlg", fhicl::ParameterSet{}))
 {
+  if (fBDTAlg.UsesHits()) fOpChannelPDs = PDsOfOpChannels();
   produces<std::vector<anab::T0>>();
   produces<art::Assns<recob::PFParticle, anab::T0>>();
   produces<art::Assns<anab::T0, recob::OpFlash>>();
@@ -235,12 +291,17 @@ std::vector<std::vector<FlashHit>> FlashMatchBDT::GetFlashHits(art::Event const&
 {
   // OpHits of each flash, placed at the centre of their photon detector
   art::FindManyP<recob::OpHit> flashToHits(flashHandle, evt, fFlashModuleLabel);
-  auto const& wireReadout = art::ServiceHandle<geo::WireReadout const>()->Get();
   std::vector<std::vector<FlashHit>> hits(flashHandle->size());
   for (size_t i = 0; i < flashHandle->size(); ++i) {
     for (auto const& hit : flashToHits.at(i)) {
-      auto const c = wireReadout.OpDetGeoFromOpChannel(hit->OpChannel()).GetCenter();
-      hits[i].push_back({hit->PE(), hit->PeakTime(), c.X(), c.Y(), c.Z(), hit->OpChannel()});
+      const int ch = hit->OpChannel();
+      if (ch < 0 || static_cast<size_t>(ch) >= fOpChannelPDs.size() || fOpChannelPDs[ch].channel != ch) {
+        throw cet::exception("FlashMatchBDT") << "OpHit on op channel " << ch << ", not in the geometry\n";
+      }
+      FlashHit h = fOpChannelPDs[ch];
+      h.pe = hit->PE();
+      h.time = hit->PeakTime();
+      hits[i].push_back(h);
     }
   }
   return hits;
