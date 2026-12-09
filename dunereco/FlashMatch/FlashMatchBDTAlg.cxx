@@ -219,6 +219,45 @@ void FlashMatchBDTAlg::Setup()
   fUsesHits |= fMinChannels > 0;
 }
 
+std::optional<std::pair<double, double>> FlashMatchBDTAlg::ChargePosition(const std::vector<recob::PFParticle>& pfps,
+                                                                          size_t index,
+                                                                          const recob::Vertex* vertex,
+                                                                          const SpacePointsOf& spacePoints) const
+{
+  if (vertex && vertex->isValid()) return std::make_pair(vertex->position().Y(), vertex->position().Z());
+  if (!fConfig.fallback_to_charge || !spacePoints) return std::nullopt;
+
+  // SpacePoint centroid over the hierarchy of the PFParticle
+  std::map<size_t, size_t> selfToIndex;   // PFParticle::Self() -> index
+  for (size_t i = 0; i < pfps.size(); ++i) {
+    selfToIndex[pfps[i].Self()] = i;
+  }
+  double sum_y = 0.0;
+  double sum_z = 0.0;
+  size_t count = 0;
+  std::vector<bool> visited(pfps.size(), false);
+  std::vector<size_t> stack{index};
+  while (!stack.empty()) {
+    const size_t j = stack.back();
+    stack.pop_back();
+    if (visited[j]) continue;
+    visited[j] = true;
+    for (const recob::SpacePoint* sp : spacePoints(j)) {
+      if (sp) {
+        sum_y += sp->XYZ()[1];
+        sum_z += sp->XYZ()[2];
+        ++count;
+      }
+    }
+    for (const size_t d : pfps[j].Daughters()) {
+      const auto it = selfToIndex.find(d);
+      if (it != selfToIndex.end()) stack.push_back(it->second);
+    }
+  }
+  if (count == 0) return std::nullopt;
+  return std::make_pair(sum_y / static_cast<double>(count), sum_z / static_cast<double>(count));
+}
+
 std::vector<Candidate> FlashMatchBDTAlg::SelectCandidates(const std::vector<recob::OpFlash>& flashes,
                                                           const std::vector<std::vector<FlashHit>>* hits) const
 {

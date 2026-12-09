@@ -27,10 +27,16 @@
 #include <cmath>
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <limits>
+#include <optional>
+#include <utility>
 
 #include "fhiclcpp/ParameterSet.h"
 #include "lardataobj/RecoBase/OpFlash.h"
+#include "lardataobj/RecoBase/PFParticle.h"
+#include "lardataobj/RecoBase/SpacePoint.h"
+#include "lardataobj/RecoBase/Vertex.h"
 #include "BDTModel.h"
 
 namespace flashmatch {
@@ -98,6 +104,26 @@ public:
   bool UsesHits() const { return fUsesHits; }
   /// Whether the features need a charge position; if not, the match is the same for every PFParticle
   bool UsesCharge() const { return fUsesCharge; }
+
+  /// SpacePoints of the PFParticle at an index of the PFParticle collection
+  using SpacePointsOf = std::function<std::vector<const recob::SpacePoint*>(size_t)>;
+
+  /**
+   * @brief Charge position (y, z) of a PFParticle, for the charge features [cm].
+   *
+   * Its vertex if valid. Otherwise, with FallbackToCharge, the centroid of the SpacePoints of the
+   * PFParticle and all its descendants (Pandora attaches them to the daughters of the neutrino).
+   *
+   * @param pfps PFParticle collection
+   * @param index Index of the PFParticle in pfps
+   * @param vertex Its vertex, or nullptr
+   * @param spacePoints SpacePoints of each PFParticle of pfps; only used for the fallback
+   * @return (y, z), or nothing if neither is available
+   */
+  std::optional<std::pair<double, double>> ChargePosition(const std::vector<recob::PFParticle>& pfps,
+                                                          size_t index,
+                                                          const recob::Vertex* vertex,
+                                                          const SpacePointsOf& spacePoints) const;
 
   /**
    * @brief Candidate flashes (>= PEThreshold PE and >= MinChannels channels) and their observables.

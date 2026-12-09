@@ -48,7 +48,6 @@
 
 #include <algorithm>
 #include <limits>
-#include <map>
 #include <memory>
 #include <vector>
 
@@ -189,14 +188,20 @@ void FlashMatchBDT::produce(art::Event& evt)
   // Look up Vertex associations
   art::FindManyP<recob::Vertex> pfpToVertex(pfpHandle, evt, fPFParticleModuleLabel);
 
-  // Look up SpacePoint associations (for centroid fallback if configured)
+  // Look up SpacePoint associations (for the centroid fallback if configured)
   std::unique_ptr<art::FindManyP<recob::SpacePoint>> pfpToSpacePoint;
+  FlashMatchBDTAlg::SpacePointsOf spacePointsOf;
   if (fBDTAlg.GetConfig().fallback_to_charge) {
     pfpToSpacePoint = std::make_unique<art::FindManyP<recob::SpacePoint>>(pfpHandle, evt, fSpacePointModuleLabel);
-  }
-  std::map<size_t, size_t> selfToIndex;   // PFParticle::Self() -> index, to walk the hierarchy
-  for (size_t i = 0; i < pfpHandle->size(); ++i) {
-    selfToIndex[(*pfpHandle)[i].Self()] = i;
+    if (pfpToSpacePoint->isValid()) {
+      spacePointsOf = [&pfpToSpacePoint](size_t i) {
+        std::vector<const recob::SpacePoint*> sps;
+        for (auto const& sp : pfpToSpacePoint->at(i)) {
+          if (sp) sps.push_back(sp.get());
+        }
+        return sps;
+      };
+    }
   }
 
   art::PtrMaker<anab::T0> makeT0Ptr{evt};
@@ -208,58 +213,15 @@ void FlashMatchBDT::produce(art::Event& evt)
       continue;
     }
 
-    double charge_y = 0.0;
-    double charge_z = 0.0;
-    bool has_charge = false;
-
-    // 1. Try vertex position
-    if (pfpToVertex.isValid()) {
-      const auto& vtxList = pfpToVertex.at(iPfp);
-      if (!vtxList.empty() && vtxList.front()->isValid()) {
-        charge_y = vtxList.front()->position().Y();
-        charge_z = vtxList.front()->position().Z();
-        has_charge = true;
-      }
-    }
-
-    // 2. Try SpacePoint centroid fallback if vertex missing or invalid. Pandora attaches the
-    //    SpacePoints to the daughters of the neutrino PFParticle, so the whole hierarchy is used.
-    if (!has_charge && pfpToSpacePoint && pfpToSpacePoint->isValid()) {
-      double sum_y = 0.0;
-      double sum_z = 0.0;
-      size_t count = 0;
-      std::vector<bool> visited(pfpHandle->size(), false);
-      std::vector<size_t> stack{iPfp};
-      while (!stack.empty()) {
-        const size_t j = stack.back();
-        stack.pop_back();
-        if (visited[j]) continue;
-        visited[j] = true;
-        for (const auto& sp : pfpToSpacePoint->at(j)) {
-          if (sp) {
-            sum_y += sp->XYZ()[1];
-            sum_z += sp->XYZ()[2];
-            ++count;
-          }
-        }
-        for (const size_t d : (*pfpHandle)[j].Daughters()) {
-          const auto it = selfToIndex.find(d);
-          if (it != selfToIndex.end()) stack.push_back(it->second);
-        }
-      }
-      if (count > 0) {
-        charge_y = sum_y / static_cast<double>(count);
-        charge_z = sum_z / static_cast<double>(count);
-        has_charge = true;
-      }
-    }
-
-    if (!has_charge) {
+    const recob::Vertex* vertex = nullptr;
+    if (pfpToVertex.isValid() && !pfpToVertex.at(iPfp).empty()) vertex = pfpToVertex.at(iPfp).front().get();
+    const auto charge = fBDTAlg.ChargePosition(*pfpHandle, iPfp, vertex, spacePointsOf);
+    if (!charge) {
       continue;
     }
 
     // Run matching algorithm
-    MatchResult res = fBDTAlg.Match(candidates, charge_y, charge_z, true);
+    MatchResult res = fBDTAlg.Match(candidates, charge->first, charge->second, true);
 
     if (res.matched && res.flash_idx >= 0 && res.flash_idx < static_cast<int>(flashHandle->size())) {
       const double t0_ns = res.flash_time * 1.0e3; // convert us to ns
