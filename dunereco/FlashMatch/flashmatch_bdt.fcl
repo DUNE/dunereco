@@ -8,7 +8,8 @@
 BEGIN_PROLOG
 
 # Features: the model inputs, by name, in the order the model was trained with
-# (available names in FlashMatchBDTAlg.cxx). Hit-based features make the module read
+# (available names in FlashMatchBDTAlg.cxx); the job stops if they differ from the names
+# stored in the model file. Hit-based features make the module read
 # the OpFlash-OpHit associations; charge features make it match each PFParticle.
 
 standard_flashmatchbdtalg:

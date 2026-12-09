@@ -186,9 +186,13 @@ void FlashMatchBDTAlg::Setup()
     throw cet::exception("FlashMatchBDTAlg") << "Cannot load the BDT model \"" << fConfig.weight_file
                                              << "\" (searched as given, then in FW_SEARCH_PATH and FHICL_FILE_PATH)\n";
   }
-  if (fModel.NumFeatures() != fFeatures.size()) {
-    throw cet::exception("FlashMatchBDTAlg") << fConfig.weight_file << " has " << fModel.NumFeatures()
-                                             << " features, but " << fFeatures.size() << " are configured\n";
+  if (fModel.FeatureNames() != fConfig.features) {
+    cet::exception e("FlashMatchBDTAlg");
+    e << "The configured features differ from those of " << fConfig.weight_file << "\n  model:     ";
+    for (auto const& f : fModel.FeatureNames()) e << " " << f;
+    e << "\n  configured:";
+    for (auto const& f : fConfig.features) e << " " << f;
+    throw e << "\n";
   }
 }
 

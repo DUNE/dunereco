@@ -14,6 +14,7 @@
  */
 
 #include <vector>
+#include <map>
 #include <string>
 #include <cstdint>
 #include <cstddef>
@@ -21,7 +22,7 @@
 namespace flashmatch {
 
 struct BDTNode {
-  int16_t feat = -1;      ///< Feature index (0..12, or -1 if leaf)
+  int16_t feat = -1;      ///< Feature index (or -1 if leaf)
   float threshold = 0.0f; ///< Split threshold if decision node; leaf value if leaf
   int16_t left = -1;      ///< Left child index relative to tree start (-1 if leaf)
   int16_t right = -1;     ///< Right child index relative to tree start (-1 if leaf)
@@ -50,6 +51,10 @@ public:
   size_t NumFeatures() const { return fNumFeatures; }
   size_t TotalNodes() const { return fNodes.size(); }
   float BaseMargin() const { return fBaseMargin; }
+  /// Names of the model inputs, in model order
+  const std::vector<std::string>& FeatureNames() const { return fFeatureNames; }
+  /// Parameters that define the inputs (e.g. PEThreshold), as written by export_bin_bdt.py
+  const std::map<std::string, double>& Parameters() const { return fParameters; }
 
   /// Predict raw log-odds: sum_t f_t(x) + base_margin
   float PredictRaw(const float* x) const;
@@ -62,6 +67,8 @@ private:
   float fBaseMargin = 0.0f;
   uint32_t fNumFeatures = 0;
   uint32_t fNumTrees = 0;
+  std::vector<std::string> fFeatureNames;
+  std::map<std::string, double> fParameters;
   std::vector<BDTTree> fTrees;
   std::vector<BDTNode> fNodes;
 };

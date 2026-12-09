@@ -17,9 +17,22 @@
 
 namespace flashmatch {
 
+namespace {
+  std::string ReadString(std::istream& in)
+  {
+    uint16_t length = 0;
+    in.read(reinterpret_cast<char*>(&length), sizeof(uint16_t));
+    std::string s(length, '\0');
+    in.read(s.data(), length);
+    return s;
+  }
+} // namespace
+
 bool BDTModel::Load(const std::string& filename)
 {
   fLoaded = false;
+  fFeatureNames.clear();
+  fParameters.clear();
   fTrees.clear();
   fNodes.clear();
 
@@ -61,7 +74,7 @@ bool BDTModel::Load(const std::string& filename)
 
   uint32_t version = 0;
   in.read(reinterpret_cast<char*>(&version), sizeof(uint32_t));
-  if (version != 1) {
+  if (version != 2) {
     mf::LogError("BDTModel") << "Unsupported model version: " << version;
     return false;
   }
@@ -71,6 +84,18 @@ bool BDTModel::Load(const std::string& filename)
   in.read(reinterpret_cast<char*>(&fNumFeatures), sizeof(uint32_t));
   in.read(reinterpret_cast<char*>(&total_nodes), sizeof(uint32_t));
   in.read(reinterpret_cast<char*>(&fBaseMargin), sizeof(float));
+
+  for (size_t f = 0; f < fNumFeatures; ++f) {
+    fFeatureNames.push_back(ReadString(in));
+  }
+  uint32_t num_params = 0;
+  in.read(reinterpret_cast<char*>(&num_params), sizeof(uint32_t));
+  for (size_t p = 0; p < num_params && in.good(); ++p) {
+    const std::string name = ReadString(in);
+    double value = 0.;
+    in.read(reinterpret_cast<char*>(&value), sizeof(double));
+    fParameters[name] = value;
+  }
 
   fTrees.resize(fNumTrees);
   for (size_t t = 0; t < fNumTrees; ++t) {
