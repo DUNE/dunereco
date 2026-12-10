@@ -40,7 +40,7 @@ public:
   /**
    * @brief Load model from binary format (.bin) file.
    *
-   * Searches the provided path, FW_SEARCH_PATH, and FHICL_FILE_PATH.
+   * Opens the path as given, else searches it in FW_SEARCH_PATH.
    * @param filename Path or filename of binary model
    * @return true if successfully loaded, false otherwise
    */

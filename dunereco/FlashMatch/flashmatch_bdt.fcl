@@ -11,6 +11,7 @@ BEGIN_PROLOG
 # (PEThreshold, MinChannels, SpatialSigma, WideMinChannels; see scripts/export_bin_bdt.py).
 # Hit-based features make the module read the OpFlash-OpHit associations and locate their PDs
 # with the geometry; charge features make it match each PFParticle and need FallbackToCharge.
+# The model files are in FlashMatch/ of the DUNE stash area, which is on FW_SEARCH_PATH.
 
 standard_flashmatchbdtalg:
 {

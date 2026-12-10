@@ -173,7 +173,7 @@ void FlashMatchBDTAlg::Setup()
 {
   if (!fModel.Load(fConfig.weight_file)) {
     throw cet::exception("FlashMatchBDTAlg") << "Cannot load the BDT model \"" << fConfig.weight_file
-                                             << "\" (searched as given, then in FW_SEARCH_PATH and FHICL_FILE_PATH)\n";
+                                             << "\" (searched as given, then in FW_SEARCH_PATH)\n";
   }
 
   // Features of the model

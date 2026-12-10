@@ -36,25 +36,12 @@ bool BDTModel::Load(const std::string& filename)
   fTrees.clear();
   fNodes.clear();
 
+  // As given, else in FW_SEARCH_PATH (the DUNE stash area, where the trained models are kept)
   std::string full_path = filename;
-
-  // Check if file exists directly
-  std::ifstream test(full_path.c_str(), std::ios::binary);
-  if (!test.is_open()) {
-    // Try resolving via FW_SEARCH_PATH
-    std::string resolved;
-    cet::search_path sp("FW_SEARCH_PATH");
-    if (sp.find_file(filename, resolved)) {
-      full_path = resolved;
-    } else {
-      // Try resolving via FHICL_FILE_PATH
-      cet::search_path fcl_sp("FHICL_FILE_PATH");
-      if (fcl_sp.find_file(filename, resolved)) {
-        full_path = resolved;
-      }
-    }
-  } else {
-    test.close();
+  std::string resolved;
+  if (!std::ifstream(filename, std::ios::binary).is_open() &&
+      cet::search_path("FW_SEARCH_PATH").find_file(filename, resolved)) {
+    full_path = resolved;
   }
 
   std::ifstream in(full_path, std::ios::binary);
