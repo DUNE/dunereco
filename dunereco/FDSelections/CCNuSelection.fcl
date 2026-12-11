@@ -20,10 +20,12 @@ CCNuSelection:
    VertexModuleLabel:           "pandora"
    SpacePointModuleLabel:       "pandora"
    ClusterModuleLabel:          "pandora"
+   PandoraPIDModuleLabel:       "pandoraPID"
    HitsModuleLabel:             "hitfd"
    POTModuleLabel:              "generator"
    CVNModuleLabel:              "cvneva:cvnresult"
    MakeSelectionTrainingTrees:   false
+  
 
    CalorimetryAlg:              @local::dune10kt_calorimetryalgmc
    ShowerEnergyAlg:             @local::dune10kt_showerenergy
