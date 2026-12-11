@@ -20,6 +20,7 @@ dune_pandora:
     ShouldRunCosmicRecoOption:                                      false
     ShouldPerformSliceId:                                           false
     PrintOverallRecoStatus:                                         false
+    ShouldProduceHitPIDs:                                           false
 }
 
 #----35t prototype----
@@ -32,6 +33,7 @@ dune35t_pandora.ShouldRunStitching:                                 true
 dunefd_pandora_neutrino:                                            @local::dune_pandora
 dunefd_pandora_neutrino.ConfigFile:                                 "PandoraSettings_Master_DUNEFD.xml"
 dunefd_pandora_neutrino.ShouldRunNeutrinoRecoOption:                true
+dunefd_pandora_neutrino.ShouldProduceHitPIDs:                       true
 dunefd_pandora_neutrino.EnableMCParticles:                          true
 dunefd_pandora_neutrino.SimChannelModuleLabel:                      "tpcrawdecoder:simpleSC"
 
