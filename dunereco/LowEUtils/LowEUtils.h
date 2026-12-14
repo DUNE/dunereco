@@ -50,6 +50,7 @@
 #include <limits>
 #include <vector>
 
+#include "LikelihoodComputer.h"
 using namespace producer;
 
 namespace lowe
@@ -225,6 +226,23 @@ namespace lowe
                 const art::Event &evt,
                 bool debug = false);
 
+            int MatchPDSFlashMLL(
+                const std::vector<art::Ptr<solar::LowECluster>> &SolarClusterVector,
+                const std::vector<art::Ptr<recob::OpFlash>> &PDSFlashes,
+                const detinfo::DetectorClocksData &clockData,
+                const art::Event &evt,
+                LikelihoodComputer &likelihoodComputer,
+                bool debug = false);
+
+            float GetLikelihoodFlashMatch(
+                const double &clusterTime,
+                const double &clusterCharge,
+                const double &clusterY,
+                const double &clusterZ,
+                const double &flashTime,
+                const std::vector<double> &flashPEperOpDet,
+                LikelihoodComputer &likelihoodComputer);
+            
             bool SelectPDSFlashPE(
                 const float &TPCDriftTime,
                 const float &MatchedDriftTime,
@@ -258,7 +276,21 @@ namespace lowe
                 const float &RefOpFlashTime,
                 const float &RefOpFlashPe,
                 const float &OpFlashTime,
-                const float &OpFlashPE);
+                const float &OpFlashPE,
+                const float &MFlashNegativeLogLikelihood,
+                const float &OpFlashNegativeLogLikelihood);
+        
+            // Build the LikelihoodComputer from the MLL input files in input_dir.
+            // scint_yield [photons/MeV], pde (photon-detection efficiency used in the simulation),
+            // drift_velocity [cm/us], trend_thr [PE].
+            void SetLikelihoodComputer(
+                const double& scint_yield,
+                const double& pde,
+                const std::string& geom_identifier,
+                LikelihoodComputer& likelihood_computer,
+                const std::string& input_dir,
+                double trend_thr,
+                double drift_velocity);
 
         // Declare member data here.
         private:
@@ -294,8 +326,8 @@ namespace lowe
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashMinPELightMap; // Light map file and histogram name for light map attenuation
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashMaxPELightMap; // Light map file and histogram name for light map attenuation
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashPELightMap;    // Light map file and histogram name for PE attenuation
-            const std::string fFlashMatchBy;                   // Method to match flashes ("maximum" or "light_map")
-            const float fFlashMatchByPELightMapExponent;         // Exponent for PE weighting in light map flash matching
+            const std::string fFlashMatchBy;                   // Method to match flashes ("maximum" or "light_map" or "maximumlikelihood")
+            const float fFlashMatchByPELightMapExponent;       // Exponent for PE weighting in light map flash matching
             std::unique_ptr<producer::ProducerUtils> producer; // Pointer to the ProducerUtils instance
     };
 } // namespace lowe

@@ -14,6 +14,12 @@
 #define SolarEvent_H 1
 
 #include "dunereco/LowEUtils/LowEEvent.h"
+#include "dunereco/LowEUtils/LikelihoodComputer.h"
+
+#include "art/Framework/Principal/Run.h"
+#include "larcore/Geometry/Geometry.h"
+#include "canvas/Persistency/Provenance/ProcessHistory.h"
+#include "fhiclcpp/ParameterSetRegistry.h"
 #include "dunereco/LowEUtils/LowEUtils.h"
 
 using namespace solar;
@@ -28,18 +34,27 @@ namespace lowe
         virtual ~SolarEvent();
     
         void beginJob();
+        void beginRun(art::Run &run) override;
         void endJob();
         void reconfigure(fhicl::ParameterSet const &p);
-    
+
         // The producer routine, called once per event.
         void produce(art::Event &);
-    
+
     private:
+        // Simulation parameter read from the configuration history stored in the input file.
+        double GetSimulationParameter(art::Run const &run, std::string const &key) const;
+
         // The parameters we'll read from the .fcl file.
-        std::string fSignalLabel;  // Input tag for MCTruth label
-        std::string fGEANTLabel;   // Input tag for GEANT label
-        std::string fClusterLabel; // Input tag for LowECluster collection
-        std::string fOpFlashLabel; // Input tag for OpFlash collection
+        std::string fSignalLabel;   // Input tag for MCTruth label
+        std::string fGEANTLabel;    // Input tag for GEANT label
+        std::string fClusterLabel;  // Input tag for LowECluster collection
+        std::string fOpFlashLabel;  // Input tag for OpFlash collection
+        std::string fFlashMatchBy;  // Flash-matching algorithm ("maximum", "light_map" or "maximumlikelihood")
+        std::string fLikelihoodInputDir; // Directory with the MLL input files (required for "maximumlikelihood")
+        double fTrendThreshold;     // Transition value [PE] to the extrapolated PDF parameters in the MLL
+        LikelihoodComputer fLikelihoodComputer; // Likelihood computer for flash matching
+        bool fLikelihoodComputerSet = false;    // True once fLikelihoodComputer has been built
         bool fDebug;
         lowe::LowEUtils *lowe;
         producer::ProducerUtils *producer;
@@ -67,7 +82,10 @@ namespace lowe
         fGEANTLabel(p.get<std::string>("GEANTLabel", "largeant")),
         fClusterLabel(p.get<std::string>("ClusterLabel", "solarcluster")),
         fOpFlashLabel(p.get<std::string>("OpFlashLabel", "solarflash")),
-        fDebug(p.get<bool>("Debug", false)),      
+        fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")),
+        fLikelihoodInputDir(""),
+        fTrendThreshold(p.get<double>("TrendThreshold", 20.0)),
+        fDebug(p.get<bool>("Debug", false)),
         lowe(new lowe::LowEUtils(p)),
         producer(new producer::ProducerUtils(p))
     {
@@ -75,6 +93,52 @@ namespace lowe
         produces<std::vector<lowe::LowEEvent>>();
         produces<art::Assns<lowe::LowEEvent, solar::LowECluster>>("LowEClusterAssns");
         produces<art::Assns<lowe::LowEEvent, recob::OpFlash>>("LowEFlashAssns");
+
+        if (fFlashMatchBy == "maximumlikelihood") {
+            // Required only by the maximum-likelihood flash matching: no default on purpose.
+            fLikelihoodInputDir = p.get<std::string>("LikelihoodInputDir");
+        }
+    }
+
+    //--------------------------------------------------------------------------
+    double SolarEvent::GetSimulationParameter(art::Run const &run, std::string const &key) const
+    {
+        // Look for the value in the latest process that has it in its configuration
+        auto const &history = run.processHistory();
+        for (auto it = history.rbegin(); it != history.rend(); ++it) {
+            fhicl::ParameterSet pset;
+            if (!fhicl::ParameterSetRegistry::get(it->parameterSetID(), pset)) continue;
+            double value = 0.;
+            if (pset.get_if_present<double>(key, value)) {
+                mf::LogInfo("SolarEvent") << "Using " << key << " = " << value << " from process " << it->processName();
+                return value;
+            }
+        }
+        throw cet::exception("SolarEvent") << key << " not found in the configuration history of the input file.\n";
+    }
+
+    //--------------------------------------------------------------------------
+    void SolarEvent::beginRun(art::Run &run)
+    {
+        if (fFlashMatchBy != "maximumlikelihood" || fLikelihoodComputerSet) return;
+
+        art::ServiceHandle<geo::Geometry> geom;
+        std::string geoName = geom->DetectorName();
+        std::string geom_identifier;
+        if (geoName.find("dune10kt") != std::string::npos) {
+          geom_identifier = "dune10kt";
+        }
+        else if(geoName.find("dunevd10kt") != std::string::npos) {
+          geom_identifier = "dunevd10kt";
+        }
+        else {
+          throw cet::exception("SolarEvent") << "Geometry " << geoName << " not supported. Only dune10kt and dunevd10kt are supported.\n";
+        }
+        const double scintYield = GetSimulationParameter(run, "services.LArPropertiesService.ElectronScintYield"); // [photons/MeV]
+        const double pde = GetSimulationParameter(run, "services.OpDetResponseInterface.QuantumEfficiency");
+        const double driftVelocity = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().DriftVelocity(); // [cm/us]
+        lowe->SetLikelihoodComputer(scintYield, pde, geom_identifier, fLikelihoodComputer, fLikelihoodInputDir, fTrendThreshold, driftVelocity);
+        fLikelihoodComputerSet = true;
     }
 
     //--------------------------------------------------------------------------
@@ -184,6 +248,9 @@ namespace lowe
 
         sSolarEventFinding += "Found " + ProducerUtils::str(EventCandidateVector.size()) + " event candidates.\n";
 
+        auto const detProp = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataFor(evt, clockData);
+        fLikelihoodComputer.SetDriftVelocity(float(detProp.DriftVelocity()));
+
         // Fill the LowEEvent object with the found clusters
         for (size_t i = 0; i < EventCandidateVector.size(); ++i)
         {
@@ -194,16 +261,21 @@ namespace lowe
             event.setPtrFlashes(FlashPtr); // Set the flashes from the vector of Ptr<recob::OpFlash>
 
             int matchedFlashIndex = -1;
-            
+
             if (!FlashPtr.empty()) {
-                matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug);
-                
+                if (fFlashMatchBy == "maximumlikelihood") {
+                    matchedFlashIndex = lowe->MatchPDSFlashMLL(EventCandidateVector[i], FlashPtr, clockData, evt, fLikelihoodComputer, fDebug);
+                }
+                else { // "maximum" or "light_map", handled inside MatchPDSFlash
+                    matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug);
+                }
+
                 if (matchedFlashIndex >= 0) {
                     art::Ptr<recob::OpFlash> matchedFlashPtr = FlashPtr[matchedFlashIndex];
                     event.setPtrMatchedFlash(matchedFlashPtr); // Set the matched flash from a Ptr<recob::OpFlash>
                     sSolarEventFinding += "Matched flash index: " + ProducerUtils::str(matchedFlashIndex) + "\n";
                 }
-                
+
                 else {
                     sSolarEventFinding += "No flash candidate matched to the cluster.\n";
                 }
@@ -260,4 +332,3 @@ namespace lowe
         }
     }
 } // namespace lowe
-

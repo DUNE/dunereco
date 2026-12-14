@@ -1,4 +1,8 @@
 #include "LowEUtils.h"
+#include "LikelihoodComputer.h"
+#include "LowECluster.h"
+#include "lardataobj/RecoBase/OpFlash.h"
+#include <TEfficiency.h>
 // move WireReadout.h here to avoid problem with range when building root dictionary
 #include "larcore/Geometry/Geometry.h"
 #include "larcorealg/Geometry/GeometryCore.h"
@@ -40,7 +44,7 @@ namespace lowe
     fAdjOpFlashMinPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashMinPELightMap", {})), // Light map file and histogram name for light map attenuation
     fAdjOpFlashMaxPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashMaxPELightMap", {})), // Light map file and histogram name for light map attenuation
     fAdjOpFlashPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashPELightMap", {})), // Light map file and histogram name for PE attenuation
-    fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")), // Method to match flashes ("maximum" or "light_map")
+    fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")), // Method to match flashes ("maximum" or "light_map" or "maximumlikelihood")
     fFlashMatchByPELightMapExponent(p.get<float>("FlashMatchByPELightMapExponent", 1)), // 0 implies matching against absolute PE error, 1 against relative PE error, 2 adds an additional weight to higher PE flashes.
     producer(new ProducerUtils(p))
   {
@@ -1547,6 +1551,188 @@ namespace lowe
   } // MatchPDSFlash
 
 
+  int LowEUtils::MatchPDSFlashMLL(
+    const std::vector<art::Ptr<solar::LowECluster>> &SolarClusterVector,
+    const std::vector<art::Ptr<recob::OpFlash>> &PDSFlashes,
+    const detinfo::DetectorClocksData &clockData,
+    const art::Event &evt,
+    LikelihoodComputer &likelihoodComputer,
+    bool debug)
+  {
+    std::string sFlashMatching = "LowEUtils::MatchPDSFlashMLL " + ProducerUtils::str(SolarClusterVector.size()) + " clusters and " + ProducerUtils::str(PDSFlashes.size()) + " flashes found in the event\n";
+    // get drift properties
+    art::ServiceHandle<geo::Geometry> geom;
+    auto const detProp = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataFor(evt, clockData);
+    double driftLength = 0;
+    double driftTime = 0; // in cm/us, but we will use it as a time variable
+
+    // Get geometry from the geometry service
+    std::string geoName = geom->DetectorName();
+    // Get the drift length from the geometry service
+    geo::CryostatID c(0);
+    const geo::CryostatGeo &cryostat = geom->Cryostat(c);
+    const geo::TPCGeo &tpcg = cryostat.TPC(0);
+    const double fidVolZ = cryostat.BoundingBox().MaxZ() - cryostat.BoundingBox().MinZ();
+    std::string fGeometry = "Unknown";
+    if (geoName.find("dune10kt") != std::string::npos) {
+        driftLength = tpcg.DriftDistance();
+        driftTime = driftLength / detProp.DriftVelocity(); // in us
+        fGeometry = "HD";
+    }
+    else if(geoName.find("dunevd10kt") != std::string::npos) {
+        driftLength = tpcg.DriftDistance();
+        driftTime = driftLength / detProp.DriftVelocity();
+        fGeometry = "VD";
+    }
+    else {
+        producer->PrintInColor("Unknown geometry: " + geoName, ProducerUtils::GetColor("red"));
+        return -1; // Unknown geometry
+    }
+
+    sFlashMatching += "Drift length: " + ProducerUtils::str(driftLength) + " cm, Drift time: " + ProducerUtils::str(driftTime) + " us, Geometry: " + geoName + "\n";
+
+    // Match according to the main cluster time and position
+    if (SolarClusterVector.empty() || PDSFlashes.empty()) {
+        return -1; // No clusters or flashes to match
+    }
+    // Assuming the first cluster is the main one
+    const auto &mainCluster = SolarClusterVector.front();
+    // Get the time and position of the main cluster
+    double clusterTime = mainCluster->getAverageTime();
+    double clusterCharge = mainCluster->getTotalCharge();
+    double clusterX = -1e6;
+    double clusterY = mainCluster->getY();
+    double clusterZ = mainCluster->getZ();
+
+    int matchedFlashIndex = -1;
+    double matchedFlashPE = 0.0;
+    double matchedRecoX = -1e6;
+    float matchedNLL = 1e9;
+    // Loop through the flashes to find the best match
+    for (int i = 0; i < int(PDSFlashes.size()); i++)
+    {
+        // Reset cluster X for each flash
+        const auto &flash = PDSFlashes[i];
+        double flashPE = flash->TotalPE();
+        // Check if the flash time is within the acceptable range
+        double flashTime = flash->Time();
+        double dT = clusterTime - flashTime; // Time difference between the cluster and the flash
+        // If dT is bigger that drift time, skip this flash
+        if (dT > driftTime || dT < 0) {
+            continue; // Skip this flash if it's too far in time or in the future
+        }
+        int n_channels_with_pe = std::count_if(flash->PEs().begin(), flash->PEs().end(), [](double pe) { return pe > 0; });
+        if (n_channels_with_pe < fAdjOpFlashMinNHitCut || *std::max_element(flash->PEs().begin(), flash->PEs().end()) / flash->TotalPE() > fAdjOpFlashMaxPERatioCut) {
+            continue; // Skip flashes with insufficient hits or too much concentration in one XA
+        }
+        if ( SelectPDSFlashPE(driftTime, dT, clusterCharge, flashPE) == false ) {
+            continue; // Skip flashes that don't pass the PE selection
+        }
+
+        // Calculate the distance in space
+        double flashY = flash->YCenter();
+        double flashZ = flash->ZCenter();
+
+        producer->ComputeDistanceX(clusterX, clusterTime, flashTime, driftLength, driftTime);
+        if (fGeometry == "HD") {
+            // For DUNE 10kt geometry, we have different projections based on the plane
+            // Change the sign of clusterX for the collection plane
+            if (flash->Frame() == 0) // Collection plane
+            {
+                clusterX = -clusterX; // Convert to the collection plane coordinate system
+            }
+            if (pow(clusterY - flashY, 2) / pow(fAdjOpFlashY, 2) + pow(clusterZ - flashZ, 2) / pow(fAdjOpFlashZ, 2) > 1)
+            {
+                continue;
+            }
+            // flashR = sqrt(pow(clusterY - flashY, 2) + pow(clusterZ - flashZ, 2));
+        }
+        else if (fGeometry == "VD") {
+          // Convert clusterX to the VD geometry [-driftLength/2, driftLength/2]
+          if (flash->Frame() == 0) {// Cathode flashes
+              if (pow(clusterY - flashY, 2) / pow(fAdjOpFlashY, 2) + pow(clusterZ - flashZ, 2) / pow(fAdjOpFlashZ, 2) > 1)
+              {
+                  continue;
+              }
+              // flashR = sqrt(pow(clusterY - flashY, 2) + pow(clusterZ - flashZ, 2));
+          }
+          else if (flash->Frame() == 1 || flash->Frame() == 2) {// Membrane flashes
+              if (fAdjOpFlashMembraneProjection) {
+                  if (clusterY * flashY < 0) {continue;}
+                  if (pow(clusterX, 2) / pow(fAdjOpFlashX, 2) + pow(clusterZ - flashZ, 2) / pow(fAdjOpFlashZ, 2) > 1) {
+                      continue;
+                  }
+              }
+              else {
+                  if (pow(clusterX, 2) / pow(fAdjOpFlashX, 2) + pow(clusterY - flashY, 2) / pow(fAdjOpFlashY, 2) + pow(clusterZ - flashZ, 2) / pow(fAdjOpFlashZ, 2) > 1) {
+                      continue;
+                  }
+              }
+              // flashR = sqrt(pow(clusterX, 2) + pow(clusterZ - flashZ, 2));
+          } 
+          else if (flash->Frame() == 3 || flash->Frame() == 4) {// End-Cap flashes
+              if (fAdjOpFlashEndCapProjection) {
+                  if (clusterZ < fidVolZ/2 && flash->Frame() == 3) {continue;} // Skip if the cluster is in the bottom half and the flash is in the top end-cap
+                  if (clusterZ > fidVolZ/2 && flash->Frame() == 4) {continue;} // Skip if the cluster is in the top half and the flash is in the bottom end-cap
+                  if (pow(clusterX, 2) / pow(fAdjOpFlashX, 2) + pow(clusterY - flashY, 2) / pow(fAdjOpFlashY, 2) > 1) {
+                      continue;
+                  }
+              }
+              else {
+                  if (pow(clusterX, 2) / pow(fAdjOpFlashX, 2) + pow(clusterY - flashY, 2) / pow(fAdjOpFlashY, 2) + pow(clusterZ - flashZ, 2) / pow(fAdjOpFlashZ, 2) > 1) {
+                      continue;
+                  }
+              }
+              // flashR = sqrt(pow(clusterX, 2) + pow(clusterY - flashY, 2) + pow(clusterZ - flashZ, 2));
+          } 
+          clusterX = driftLength / 2 - clusterX; // Convert to the VD geometry coordinate system
+        }
+        else {
+            continue; // Unknown geometry, skip this matching
+        }
+        float NLL = likelihoodComputer.GetNegativeLogLikelihoodMatch(*mainCluster.get(), *flash.get());
+
+        if (NLL < matchedNLL || matchedFlashIndex == -1) {
+            matchedNLL = NLL;
+            matchedFlashPE = flashPE;
+            matchedFlashIndex = i;
+            matchedRecoX = clusterX;
+        }
+    }
+    if (debug) {
+        if (matchedFlashIndex != -1) {
+            sFlashMatching += "Matched flash: Index " + ProducerUtils::str(matchedFlashIndex) + " PE " + ProducerUtils::str(matchedFlashPE) + " Time " + ProducerUtils::str(PDSFlashes[matchedFlashIndex]->Time()) + " Y " + ProducerUtils::str(PDSFlashes[matchedFlashIndex]->YCenter()) + " Z " + ProducerUtils::str(PDSFlashes[matchedFlashIndex]->ZCenter()) + "\n";
+            // Print recon info of the cluster
+            sFlashMatching += "Cluster: Time " + ProducerUtils::str(mainCluster->getAverageTime()) + " Vertex " + ProducerUtils::str(matchedRecoX) + ", " + ProducerUtils::str(mainCluster->getY()) + ", " + ProducerUtils::str(mainCluster->getZ()) + "\n";
+        }
+        else {
+            sFlashMatching += "No flash matched to cluster: NHits " + ProducerUtils::str(mainCluster->getNHits()) + " Channel " + ProducerUtils::str(mainCluster->getMainChannel()) + " Time " + ProducerUtils::str(mainCluster->getAverageTime()) + " Charge " + ProducerUtils::str(mainCluster->getTotalCharge()) + "\n";
+        }
+        ProducerUtils::PrintInColor(sFlashMatching, ProducerUtils::GetColor("blue"), "Debug");
+    }
+    return matchedFlashIndex; // Return the index of the matched flash or -1 if no match found
+  }
+
+float LowEUtils::GetLikelihoodFlashMatch(
+    const double &clusterTime,
+    const double &clusterCharge,
+    const double &clusterY,
+    const double &clusterZ,
+    const double &flashTime,
+    const std::vector<double> &flashPEperOpDet,
+    LikelihoodComputer &likelihoodComputer)
+  {
+    // Create temporary cluster and flash objects
+    solar::LowECluster cluster = solar::LowECluster();
+    cluster.initialize({0, static_cast<float>(clusterY), static_cast<float>(clusterZ)}, 0, 0, 0, 0,
+                        clusterCharge, clusterTime, 0, 0., {});
+    auto flash = recob::OpFlash(flashTime, 0., 0., 0.,
+                                flashPEperOpDet, false, 0, 0., 0., 0., 0., 0., 0., 0., {}, {});
+
+    
+    return likelihoodComputer.GetNegativeLogLikelihoodMatch(cluster, flash);
+  }
+
   bool LowEUtils::SelectPDSFlashPE(
     const float &TPCDriftTime,
     const float &MatchedDriftTime,
@@ -1701,7 +1887,9 @@ namespace lowe
     const float &RefOpFlashTime,
     const float &RefOpFlashPE,
     const float &OpFlashTime,
-    const float &OpFlashPE)
+    const float &OpFlashPE,
+    const float &MFlashNegativeLogLikelihood,
+    const float &OpFlashNegativeLogLikelihood)
   /*
   Select PDS flash based on time and PE. There are 2 options: "maximum" or "light_map"
   - TPCDriftTime: total drift time in the TPC
@@ -1734,6 +1922,14 @@ namespace lowe
         return false;
       }
     }
+    else if (fFlashMatchBy == "maximumlikelihood") {
+      if (OpFlashNegativeLogLikelihood < MFlashNegativeLogLikelihood) {
+        return true;
+      }
+      else {
+        return false;
+      }
+    }
     else {
       // If the flashMatchBy is not "maximum" print a warning
       if (fFlashMatchBy != "maximum") {
@@ -1747,5 +1943,58 @@ namespace lowe
         return false;
       }
     }
+  }
+  
+  void LowEUtils::SetLikelihoodComputer(
+    const double& scint_yield,
+    const double& pde,
+    const std::string& geom_identifier,
+    LikelihoodComputer& likelihood_computer,
+    const std::string& input_dir,
+    double trend_thr,
+    double drift_velocity)
+  {
+    double LY_times_PDE = scint_yield*pde;
+    TFile* parametrizer_file = TFile::Open((input_dir+"MLL_Parametrizer_"+geom_identifier+".root").c_str(), "READ");
+    if (!parametrizer_file || parametrizer_file->IsZombie()) {
+      throw cet::exception("LowEUtils") << "Cannot open " << input_dir << "MLL_Parametrizer_" << geom_identifier << ".root\n";
+    }
+    TF1* f_RecoExpDistr       = static_cast<TF1*>(parametrizer_file->Get("f_RecoExpDistr"));
+    TF1* f_par1_trend         = static_cast<TF1*>(parametrizer_file->Get("f_par1_trend"));
+    TF1* f_par2_trend         = static_cast<TF1*>(parametrizer_file->Get("f_par2_trend"));
+    TGraphErrors* g_par1      = static_cast<TGraphErrors*>(parametrizer_file->Get("g_par1"));
+    TGraphErrors* g_par2      = static_cast<TGraphErrors*>(parametrizer_file->Get("g_par2"));
+    TEfficiency* he_hit_prob = static_cast<TEfficiency*>(parametrizer_file->Get("he_hit_prob"));
+
+    TFile* calib_file = TFile::Open((input_dir+"MLL_Calibrator_"+geom_identifier+".root").c_str(), "READ");
+    if (!calib_file || calib_file->IsZombie()) {
+      throw cet::exception("LowEUtils") << "Cannot open " << input_dir << "MLL_Calibrator_" << geom_identifier << ".root\n";
+    }
+    TTree* calib_tree = static_cast<TTree*>(calib_file->Get("calib_tree"));
+    Float_t calib_c = 0.;         Float_t calib_slope = 0.;
+    Float_t corr_lambda = 0.0;
+    calib_tree->SetBranchAddress("calib_c", &calib_c);
+    calib_tree->SetBranchAddress("calib_slope", &calib_slope);
+    calib_tree->SetBranchAddress("corr_lambda", &corr_lambda);
+    calib_tree->GetEntry(0);
+    calib_file->Close();
+
+    likelihood_computer = LikelihoodComputer(
+      TString((input_dir+"dunevis_"+geom_identifier+".root").c_str()),      // Visibility file name
+      geom_identifier,         // Geometry identifier
+      LY_times_PDE,          // Light yield times photo detector efficiency
+      he_hit_prob,           // Reconstruction probability TEfficiency
+      f_RecoExpDistr,       // PDF for extrapolation
+      f_par1_trend,         // Trend function for par1
+      f_par2_trend,         // Trend function for par2
+      drift_velocity,        // Drift velocity [cm/us]
+      g_par1,               // Graph for par1 values
+      g_par2,               // Graph for par2 values
+      trend_thr,             // Threshold for trend
+      calib_c,               // Calibration constant
+      calib_slope,           // Calibration slope
+      corr_lambda            // Correction lambda value
+    );
+    return;
   }
 } // namespace lowe
