@@ -14,14 +14,10 @@
 
 
 // FUNCTIONS ------------------------------------------------------------------
-// Compute the reconstructed energy from the charge, drift time and calibration parameters
-// of the LikelihoodComputer class. The first three parameters belong to the class,
-// while the last two are the charge of a cluster and the time difference between the candidate flash.
-inline float give_me_Ereco(float calib_c, float calib_slope, float corr_lambda,
-                           float dt, float charge){
-  float q_corr = charge * exp(dt * corr_lambda);
-  float E_reco = (q_corr - calib_c) / calib_slope;
-
+// Reconstructed energy [MeV] of a cluster with the given charge [ADC*tick], corrected
+// for the electron lifetime [us] over the drift time dt [us] to the candidate flash.
+inline float give_me_Ereco(float charge, float dt, float electron_lifetime, double charge_to_energy){
+  float E_reco = charge * exp(dt / electron_lifetime) * charge_to_energy;
   return E_reco;
 }
 
@@ -94,9 +90,8 @@ public:
                      TGraphErrors* g_logms,
                      TGraphErrors* g_sigmas,
                      double trend_thr,
-                     float calib_c, 
-                     float calib_slope, 
-                     float corr_lambda)
+                     float electron_lifetime,
+                     double charge_to_energy)
     : drift_velocity(drift_velocity), 
     g_logms(g_logms),
     g_sigmas(g_sigmas),
@@ -108,9 +103,8 @@ public:
     visibility_file_name(visibility_file_name),
     geom_identifier(geom_identifier),
     LY_times_PDE(LY_times_PDE),
-    calib_c(calib_c), 
-    calib_slope(calib_slope), 
-    corr_lambda(corr_lambda) {
+    electron_lifetime(electron_lifetime),
+    charge_to_energy(charge_to_energy) {
     setprivatemembers();
   } // LikelihoodComputer constructor
 
@@ -135,7 +129,8 @@ private:
   size_t n_opdet;
   float LY_times_PDE;
   std::vector<std::vector<float>> opDet_visMapDirect;
-  float calib_c, calib_slope, corr_lambda;
+  float electron_lifetime;  // [us]
+  double charge_to_energy; // [MeV/(ADC*tick)]
 
   // set inside the class
   TH1D* hgrid[3] = {nullptr};

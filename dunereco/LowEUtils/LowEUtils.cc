@@ -1952,7 +1952,9 @@ float LowEUtils::GetLikelihoodFlashMatch(
     LikelihoodComputer& likelihood_computer,
     const std::string& input_dir,
     double trend_thr,
-    double drift_velocity)
+    double drift_velocity,
+    double electron_lifetime,
+    double charge_to_energy)
   {
     double LY_times_PDE = scint_yield*pde;
     TFile* parametrizer_file = TFile::Open((input_dir+"MLL_Parametrizer_"+geom_identifier+".root").c_str(), "READ");
@@ -1966,19 +1968,6 @@ float LowEUtils::GetLikelihoodFlashMatch(
     TGraphErrors* g_par2      = static_cast<TGraphErrors*>(parametrizer_file->Get("g_par2"));
     TEfficiency* he_hit_prob = static_cast<TEfficiency*>(parametrizer_file->Get("he_hit_prob"));
 
-    TFile* calib_file = TFile::Open((input_dir+"MLL_Calibrator_"+geom_identifier+".root").c_str(), "READ");
-    if (!calib_file || calib_file->IsZombie()) {
-      throw cet::exception("LowEUtils") << "Cannot open " << input_dir << "MLL_Calibrator_" << geom_identifier << ".root\n";
-    }
-    TTree* calib_tree = static_cast<TTree*>(calib_file->Get("calib_tree"));
-    Float_t calib_c = 0.;         Float_t calib_slope = 0.;
-    Float_t corr_lambda = 0.0;
-    calib_tree->SetBranchAddress("calib_c", &calib_c);
-    calib_tree->SetBranchAddress("calib_slope", &calib_slope);
-    calib_tree->SetBranchAddress("corr_lambda", &corr_lambda);
-    calib_tree->GetEntry(0);
-    calib_file->Close();
-
     likelihood_computer = LikelihoodComputer(
       TString((input_dir+"dunevis_"+geom_identifier+".root").c_str()),      // Visibility file name
       geom_identifier,         // Geometry identifier
@@ -1991,9 +1980,8 @@ float LowEUtils::GetLikelihoodFlashMatch(
       g_par1,               // Graph for par1 values
       g_par2,               // Graph for par2 values
       trend_thr,             // Threshold for trend
-      calib_c,               // Calibration constant
-      calib_slope,           // Calibration slope
-      corr_lambda            // Correction lambda value
+      electron_lifetime,     // Electron lifetime [us]
+      charge_to_energy       // Charge-to-energy factor [MeV/(ADC*tick)]
     );
     return;
   }

@@ -290,7 +290,9 @@ namespace lowe
                 LikelihoodComputer& likelihood_computer,
                 const std::string& input_dir,
                 double trend_thr,
-                double drift_velocity);
+                double drift_velocity,
+                double electron_lifetime,
+                double charge_to_energy);
 
         // Declare member data here.
         private:

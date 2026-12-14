@@ -53,6 +53,7 @@ namespace lowe
         std::string fFlashMatchBy;  // Flash-matching algorithm ("maximum", "light_map" or "maximumlikelihood")
         std::string fLikelihoodInputDir; // Directory with the MLL input files (required for "maximumlikelihood")
         double fTrendThreshold;     // Transition value [PE] to the extrapolated PDF parameters in the MLL
+        double fChargeToEnergy;     // Charge-to-energy factor [MeV/(ADC*tick)] of the MLL energy estimate
         LikelihoodComputer fLikelihoodComputer; // Likelihood computer for flash matching
         bool fLikelihoodComputerSet = false;    // True once fLikelihoodComputer has been built
         bool fDebug;
@@ -85,6 +86,7 @@ namespace lowe
         fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")),
         fLikelihoodInputDir(""),
         fTrendThreshold(p.get<double>("TrendThreshold", 20.0)),
+        fChargeToEnergy(p.get<double>("ChargeToEnergy", 8.8e-3)),
         fDebug(p.get<bool>("Debug", false)),
         lowe(new lowe::LowEUtils(p)),
         producer(new producer::ProducerUtils(p))
@@ -137,7 +139,8 @@ namespace lowe
         const double scintYield = GetSimulationParameter(run, "services.LArPropertiesService.ElectronScintYield"); // [photons/MeV]
         const double pde = GetSimulationParameter(run, "services.OpDetResponseInterface.QuantumEfficiency");
         const double driftVelocity = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().DriftVelocity(); // [cm/us]
-        lowe->SetLikelihoodComputer(scintYield, pde, geom_identifier, fLikelihoodComputer, fLikelihoodInputDir, fTrendThreshold, driftVelocity);
+        const double electronLifetime = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().ElectronLifetime(); // [us]
+        lowe->SetLikelihoodComputer(scintYield, pde, geom_identifier, fLikelihoodComputer, fLikelihoodInputDir, fTrendThreshold, driftVelocity, electronLifetime, fChargeToEnergy);
         fLikelihoodComputerSet = true;
     }
 

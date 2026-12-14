@@ -55,7 +55,7 @@ float LikelihoodComputer::GetNegativeLogLikelihoodMatch(const solar::LowECluster
                                                         const recob::OpFlash &pds_cluster)
 {
   float delta_time = tpc_cluster.getAverageTime() - float(pds_cluster.Time());
-  E_reco = give_me_Ereco(calib_c, calib_slope, corr_lambda, delta_time, tpc_cluster.getTotalCharge());
+  E_reco = give_me_Ereco(tpc_cluster.getTotalCharge(), delta_time, electron_lifetime, charge_to_energy);
   float reco_pe, exp_ph;
   x_reco = anode_x-delta_time*drift_velocity;
   float vertex_coor[3] = {x_reco, tpc_cluster.getY(), tpc_cluster.getZ()};
