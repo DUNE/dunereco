@@ -1,0 +1,57 @@
+# flashmatch_bdt.fcl
+#
+# Configurations for FlashMatchBDT module in dunereco.
+#
+# Author: Pierre Granger (pierre.granger@cern.ch)
+# Date: 2026
+
+BEGIN_PROLOG
+
+# The model file holds the names of its inputs and the parameters that define them
+# (PEThreshold, MinChannels, SpatialSigma, WideMinChannels; see scripts/export_bin_bdt.py).
+# Hit-based features make the module read the OpFlash-OpHit associations and locate their PDs
+# with the geometry; charge features make it match each PFParticle and need FallbackToCharge.
+# The model files are in FlashMatch/ of the DUNE stash area, which is on FW_SEARCH_PATH.
+
+standard_flashmatchbdtalg:
+{
+    WeightFile:        "FlashMatch/bdt_augmented.bin"
+    MinBDTScore:       0.30    # Minimum BDT probability to accept match
+    FallbackToCharge:  true    # Fallback to SpacePoint centroid if vertex missing
+}
+
+standard_flashmatchbdt:
+{
+    module_type:            "FlashMatchBDT"
+    FlashModuleLabel:       "opflash"
+    PFParticleModuleLabel:  "pandora"
+    SpacePointModuleLabel:  "pandora"
+    SelectPrimaryOnly:      true
+    BDTAlg:                 @local::standard_flashmatchbdtalg
+}
+
+dune10kt_flashmatchbdt: @local::standard_flashmatchbdt
+
+# FD vertical drift, 10 ppm Xe: the flash is selected from the light alone.
+# Input flashes: OpFlashFinderVerticalDrift with the dunefdvd_opflash_atmos settings (duneopdet)
+# and MinChannels: 3. Model trained on the FD-VD 1x8x14 atmospheric sample with radiological
+# background. On 9,380 independent events it selects the neutrino flash (leading edge within 1 us)
+# for 99.93% of CC and 89.8% of NC fiducial events, against 99.85% / 83.8% for the brightest flash
+# with >= 20 channels. Adding the Pandora vertex did not improve this.
+dunefdvd_flashmatchbdtalg:
+{
+    WeightFile:        "FlashMatch/bdt_vd_light.bin"
+    MinBDTScore:       0.0     # the highest-scoring candidate is always kept (as validated)
+}
+
+dunefdvd_flashmatchbdt:
+{
+    module_type:            "FlashMatchBDT"
+    FlashModuleLabel:       "opflashatmos"
+    PFParticleModuleLabel:  "pandora"
+    SelectPrimaryOnly:      true
+    MatchWithoutPFParticle: true    # keep the T0 when Pandora finds no neutrino
+    BDTAlg:                 @local::dunefdvd_flashmatchbdtalg
+}
+
+END_PROLOG
