@@ -1,0 +1,13 @@
+BEGIN_PROLOG
+
+# larwirecell WireSchemaService config for dune10kt_vertdrift_sim_nfsp with
+# wire_schema "service": the two jumpered CRMs of a CRU form one two-face WCT
+# anode with ident TPC/2, matching dunevd10kt_3view_30deg_v6_refactored.
+dune10ktvd_wire_schema_service: {
+    grouping: "pair-tpc"
+    correction: 4
+    validate: true
+    anode_offset: 0.0   # cm from the collection plane, positive into the drift volume
+}
+
+END_PROLOG

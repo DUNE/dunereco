@@ -2318,8 +2318,7 @@ dune10kt_vertdrift_sim_nfsp : {
         ]
 
         // needs to be found via your WIRECELL_PATH
-        configs: ["pgrapher/experiment/dune10kt-vd/wcls-sim-drift-simchannel-nf-sp.jsonnet"]
-
+        configs: [ "pgrapher/experiment/dune10kt-vd/wcls-fdvd-sim-sigproc.jsonnet" ]
 
         // Contract note: these exact "type:name" must be used to identify
         // the configuration data structures for these components in the Jsonnet.
@@ -2354,6 +2353,10 @@ dune10kt_vertdrift_sim_nfsp : {
             geo_planeid_labels: "default"
             # single-sp, single-sim-sp, full
             process_mode: "full"
+            #Following params are for wcls-fdvd-sim-sigproc.jsonnet
+            input_depos_tag:   "IonAndScint"
+            engine:            "TbbFlow"
+            frame_tag_pattern: "daq%d"
         }
         structs: {
             elecGain: @local::ASICGainInMVPerFC_standard
@@ -2380,6 +2383,9 @@ dune10kt_vertdrift_sim_nfsp : {
             # use dnn_roi or not
             use_dnnroi: false
             adc_resolution: 14
+            #Following params are for wcls-fdvd-sim-sigproc.jsonnet
+            max_threads: 0
+            process_anode_indices: "[]"
         }
     }
 }
@@ -2397,16 +2403,6 @@ dune10kt_vertdrift_sim_nfsp_singledigits : {
             process_mode: "single-sim-sp"
         }
     }
-}
-
-# larwirecell WireSchemaService config for dune10kt_vertdrift_sim_nfsp with
-# wire_schema "service": the two jumpered CRMs of a CRU form one two-face WCT
-# anode with ident TPC/2, matching dunevd10kt_3view_30deg_v6_refactored.
-dune10ktvd_wire_schema_service: {
-    grouping: "pair-tpc"
-    correction: 4
-    validate: true
-    anode_offset: 0.0   # cm from the collection plane, positive into the drift volume
 }
 
 END_PROLOG
