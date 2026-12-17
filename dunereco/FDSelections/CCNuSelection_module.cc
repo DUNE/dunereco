@@ -43,6 +43,8 @@
 #include "larreco/RecoAlg/TrackMomentumCalculator.h"
 #include "lardataobj/RecoBase/PFParticle.h"
 #include "lardataobj/RecoBase/Vertex.h"
+#include "larpandora/LArPandoraEventBuilding/LArPandoraPID/LArPandoraPIDData/PandoraPIDResult.h"
+#include "larpandora/LArPandoraEventBuilding/LArPandoraPID/Ivysaurus/Utils/IvysaurusUtils.h"
 #include "larpandora/LArPandoraInterface/LArPandoraHelper.h"
 #include "larpandora/LArPandoraInterface/LArPandoraGeometry.h"
 #include "larsim/MCCheater/BackTrackerService.h"
@@ -73,6 +75,7 @@ constexpr int kDefInt = -999;
 constexpr double kDefDoub = -999.0;
 constexpr int kDefMaxNTrueVertexParticles = 150;
 constexpr int kMaxPFParticles = 100;
+constexpr int kMaxHits = 5000;
 
 namespace FDSelection {
   class CCNuSelection;
@@ -95,6 +98,7 @@ private:
   void Reset();
   void FillPandoraMaps(art::Event const& evt);
   void GetEventInfo(art::Event const & evt);
+  void FillHitInfo(art::Event const & evt);
   void GetTruthInfo(art::Event const & evt);
   void FillVertexInfo(art::Event const & evt);
   void FillPFParticleInfo(art::Event const & evt);
@@ -104,14 +108,17 @@ private:
   void RunTrackSelection(art::Event const & evt);
   void RunPandizzleTrackSelection();
   void RunLongestLengthTrackSelection();
+  void RunIvysaurusTrackSelection();
   void RunShowerSelection(art::Event const & evt);
   void RunPandrizzleShowerSelection();
   void RunHighestEnergyShowerSelection();
+  void RunIvysaurusShowerSelection();
   TVector3 ProjectVectorOntoPlane(TVector3 vector_to_project, TVector3 plane_norm_vector);
 
   ////////////////////////////////////////
   // Pandora maps
   ////////////////////////////////////////
+  std::map<int, int> fRollUpMap;    
   lar_pandora::MCParticleMap fMCParticleMap;   // Linking TrackID -> MCParticle
   lar_pandora::PFParticleMap fPFPMap;          // Linking Self() -> PFParticle
   std::vector<int> fReconstructedMCParticles;  // TrackIDs of reco'd MCParticles
@@ -193,16 +200,31 @@ private:
   double fNueRecoENu[kMaxPFParticles];
   double fRecoENuAllHits;
   ////////////////////////////////////////
+  // Hit Info
+  ////////////////////////////////////////
+  int fNHits;
+  double fHitTick[kMaxHits];
+  double fHitWire[kMaxHits];
+  double fHitHIPScore[kMaxHits];
+  double fHitMIPScore[kMaxHits];
+  double fHitDiffuseScore[kMaxHits];
+  double fHitEMShowerScore[kMaxHits];
+  double fHitEMTrackScore[kMaxHits];
+  double fHitTrackScore[kMaxHits];
+  double fHitShowerScore[kMaxHits];
+  ////////////////////////////////////////
   // PFParticle Info
   ////////////////////////////////////////
   // Truth
   int fRecoPFPTruePDG[kMaxPFParticles];
+  int fRecoPFPTrueIsMichel[kMaxPFParticles];
+  int fRecoPFPTrueIsDR[kMaxPFParticles];    
   int fRecoPFPTrueTrackID[kMaxPFParticles];
   bool fRecoPFPTruePrimary[kMaxPFParticles];
-  double fRecoPFPTrueMomX[kMaxPFParticles];
-  double fRecoPFPTrueMomY[kMaxPFParticles];
-  double fRecoPFPTrueMomZ[kMaxPFParticles];
-  double fRecoPFPTrueMomT[kMaxPFParticles];
+  double fRecoPFPTrueMom[kMaxPFParticles];
+  double fRecoPFPTrueDirX[kMaxPFParticles];
+  double fRecoPFPTrueDirY[kMaxPFParticles];
+  double fRecoPFPTrueDirZ[kMaxPFParticles];
   double fRecoPFPTrueStartX[kMaxPFParticles];
   double fRecoPFPTrueStartY[kMaxPFParticles];
   double fRecoPFPTrueStartZ[kMaxPFParticles];
@@ -228,7 +250,16 @@ private:
   int fRecoPFPRecoNChildPFP[kMaxPFParticles];
   int fRecoPFPRecoNChildTrackPFP[kMaxPFParticles];
   int fRecoPFPRecoNChildShowerPFP[kMaxPFParticles];
-
+  double fRecoPFPIvysaurusMuonScore[kMaxPFParticles];
+  double fRecoPFPIvysaurusProtonScore[kMaxPFParticles];
+  double fRecoPFPIvysaurusPionScore[kMaxPFParticles];
+  double fRecoPFPIvysaurusElectronScore[kMaxPFParticles];
+  double fRecoPFPIvysaurusMichelDRScore[kMaxPFParticles];
+  double fRecoPFPIvysaurusPhotonScore[kMaxPFParticles];
+  double fRecoPFPIvysaurusTrackScore[kMaxPFParticles];
+  double fRecoPFPIvysaurusShowerScore[kMaxPFParticles];
+  int fRecoPFPIvysaurusPDG[kMaxPFParticles];    
+  int fRecoPFPIvysaurusIsTrack[kMaxPFParticles];
   ////////////////////////////////////////
   // Track info
   ////////////////////////////////////////
@@ -239,6 +270,12 @@ private:
   double fRecoTrackRecoEndX[kMaxPFParticles];
   double fRecoTrackRecoEndY[kMaxPFParticles];
   double fRecoTrackRecoEndZ[kMaxPFParticles];
+  double fRecoTrackRecoStartDirX[kMaxPFParticles];
+  double fRecoTrackRecoStartDirY[kMaxPFParticles];
+  double fRecoTrackRecoStartDirZ[kMaxPFParticles];
+  double fRecoTrackRecoEndDirX[kMaxPFParticles];
+  double fRecoTrackRecoEndDirY[kMaxPFParticles];
+  double fRecoTrackRecoEndDirZ[kMaxPFParticles];
   double fRecoTrackRecoUpstreamX[kMaxPFParticles];
   double fRecoTrackRecoUpstreamY[kMaxPFParticles];
   double fRecoTrackRecoUpstreamZ[kMaxPFParticles];
@@ -282,6 +319,13 @@ private:
   double fSelLongestTrackRecoMom;
   double fSelLongestTrackNumuEnu;
   double fSelLongestTrackNumuEHad;
+  int fSelIvysaurusTrackSelf;
+  int fSelIvysaurusTrackIndex;
+  double fSelIvysaurusTrackScore;
+  int fSelIvysaurusTrackContained;
+  double fSelIvysaurusTrackRecoMom;
+  double fSelIvysaurusTrackNumuEnu;
+  double fSelIvysaurusTrackNumuEHad;
   ////////////////////////////////////////
   // Shower Info
   ////////////////////////////////////////
@@ -341,6 +385,11 @@ private:
   double fSelShowerHighestEnergy;
   double fSelEnergyShowerNueEnu;
   double fSelEnergyShowerNueEHad;
+  int fSelIvysaurusShowerSelf;
+  int fSelIvysaurusShowerIndex;
+  double fSelIvysaurusShowerScore;
+  double fSelIvysaurusShowerNueEnu;
+  double fSelIvysaurusShowerNueEHad;    
   ////////////////////////////////////////
   //Module labels
   ////////////////////////////////////////
@@ -351,6 +400,7 @@ private:
   std::string fTrackModuleLabel;
   std::string fShowerModuleLabel;
   std::string fRecoModuleLabel;
+  std::string fPandoraPIDModuleLabel;
   std::string fHitsModuleLabel;
   std::string fPOTModuleLabel;
   std::string fCVNModuleLabel;
@@ -386,6 +436,7 @@ FDSelection::CCNuSelection::CCNuSelection(fhicl::ParameterSet const & pset) :
   fTrackModuleLabel(pset.get<std::string>("TrackModuleLabel")),
   fShowerModuleLabel(pset.get<std::string>("ShowerModuleLabel")),
   fRecoModuleLabel(pset.get<std::string>("RecoModuleLabel")),
+  fPandoraPIDModuleLabel(pset.get<std::string>("PandoraPIDModuleLabel")),
   fHitsModuleLabel(pset.get<std::string>("HitsModuleLabel")),
   fPOTModuleLabel(pset.get<std::string>("POTModuleLabel")),
   fCVNModuleLabel(pset.get<std::string>("CVNModuleLabel")),
@@ -416,12 +467,15 @@ void FDSelection::CCNuSelection::analyze(art::Event const & evt)
         fEvent = evt.event();
         fIsMC = !evt.isRealData();
 
+        const std::vector<art::Ptr<simb::MCParticle>> mcParticles = dune_ana::DUNEAnaEventUtils::GetMCParticles(evt, fLargeantModuleLabel);
+        IvysaurusUtils::PopulateRollUpMap(mcParticles, fRollUpMap);        
         FillPandoraMaps(evt);
         GetEventInfo(evt);
 
         if (fIsMC) 
             GetTruthInfo(evt);
 
+        FillHitInfo(evt);
         FillVertexInfo(evt);
         FillPFParticleInfo(evt);
         RunTrackSelection(evt);
@@ -531,16 +585,32 @@ void FDSelection::CCNuSelection::beginJob()
     fTree->Branch("CVNResultNC", &fCVNResultNC);
 
     ////////////////////////////
+    // Hit info
+    ////////////////////////////
+    fTree->Branch("fNHits", &fNHits);
+    fTree->Branch("HitTick", fHitTick, "HitTick[fNHits]/D");
+    fTree->Branch("HitWire", fHitWire, "HitWire[fNHits]/D");
+    fTree->Branch("HitHIPScore", fHitHIPScore, "HitHIPScore[fNHits]/D");
+    fTree->Branch("HitMIPScore", fHitMIPScore, "HitMIPScore[fNHits]/D");
+    fTree->Branch("HitDiffuseScore", fHitDiffuseScore, "HitDiffuseScore[fNHits]/D");
+    fTree->Branch("HitEMShowerScore", fHitEMShowerScore, "HitEMShowerScore[fNHits]/D");
+    fTree->Branch("HitEMTrackScore", fHitEMTrackScore, "HitEMTrackScore[fNHits]/D");
+    fTree->Branch("HitTrackScore", fHitTrackScore, "HitTrackScore[fNHits]/D");
+    fTree->Branch("HitShowerScore", fHitShowerScore, "HitShowerScore[fNHits]/D");
+
+    ////////////////////////////
     // PFParticle info
     ////////////////////////////
     // True
     fTree->Branch("RecoPFPTruePDG", fRecoPFPTruePDG, "RecoPFPTruePDG[NRecoPFPs]/I");
+    fTree->Branch("RecoPFPTrueIsMichel", fRecoPFPTrueIsMichel, "RecoPFPTrueIsMichel[NRecoPFPs]/I");
+    fTree->Branch("RecoPFPTrueIsDR", fRecoPFPTrueIsDR, "RecoPFPTrueIsDR[NRecoPFPs]/I");
     fTree->Branch("RecoPFPTrueTrackID", fRecoPFPTrueTrackID, "RecoPFPTrueTrackID[NRecoPFPs]/I");
     fTree->Branch("RecoPFPTruePrimary", fRecoPFPTruePrimary,"RecoPFPTruePrimary[NRecoPFPs]/O");
-    fTree->Branch("RecoPFPTrueMomX", fRecoPFPTrueMomX,"RecoPFPTrueMomX[NRecoPFPs]/D");
-    fTree->Branch("RecoPFPTrueMomY", fRecoPFPTrueMomY,"RecoPFPTrueMomY[NRecoPFPs]/D");
-    fTree->Branch("RecoPFPTrueMomZ", fRecoPFPTrueMomZ,"RecoPFPTrueMomZ[NRecoPFPs]/D");
-    fTree->Branch("RecoPFPTrueMomT", fRecoPFPTrueMomT,"RecoPFPTrueMomT[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPTrueMom", fRecoPFPTrueMom,"RecoPFPTrueMom[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPTrueDirX", fRecoPFPTrueDirX,"RecoPFPTrueDirX[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPTrueDirY", fRecoPFPTrueDirY,"RecoPFPTrueDirY[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPTrueDirZ", fRecoPFPTrueDirZ,"RecoPFPTrueDirZ[NRecoPFPs]/D");
     fTree->Branch("RecoPFPTrueStartX", fRecoPFPTrueStartX,"RecoPFPTrueStartX[NRecoPFPs]/D");
     fTree->Branch("RecoPFPTrueStartY", fRecoPFPTrueStartY,"RecoPFPTrueStartY[NRecoPFPs]/D");
     fTree->Branch("RecoPFPTrueStartZ", fRecoPFPTrueStartZ,"RecoPFPTrueStartZ[NRecoPFPs]/D");
@@ -565,7 +635,16 @@ void FDSelection::CCNuSelection::beginJob()
     fTree->Branch("RecoPFPRecoNChildPFP", fRecoPFPRecoNChildPFP,"RecoPFPRecoNChildPFP[NRecoPFPs]/I");
     fTree->Branch("RecoPFPRecoNChildTrackPFP", fRecoPFPRecoNChildTrackPFP,"RecoPFPRecoNChildTrackPFP[NRecoPFPs]/I");
     fTree->Branch("RecoPFPRecoNChildShowerPFP", fRecoPFPRecoNChildShowerPFP,"RecoPFPRecoNChildShowerPFP[NRecoPFPs]/I");
-
+    fTree->Branch("RecoPFPIvysaurusMuonScore", fRecoPFPIvysaurusMuonScore, "RecoPFPIvysaurusMuonScore[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPIvysaurusProtonScore", fRecoPFPIvysaurusProtonScore, "RecoPFPIvysaurusProtonScore[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPIvysaurusPionScore", fRecoPFPIvysaurusPionScore, "RecoPFPIvysaurusPionScore[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPIvysaurusElectronScore", fRecoPFPIvysaurusElectronScore, "RecoPFPIvysaurusElectronScore[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPIvysaurusMichelDRScore", fRecoPFPIvysaurusMichelDRScore, "RecoPFPIvysaurusMichelDRScore[NRecoPFPs]/D");    
+    fTree->Branch("RecoPFPIvysaurusPhotonScore", fRecoPFPIvysaurusPhotonScore, "RecoPFPIvysaurusPhotonScore[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPIvysaurusTrackScore", fRecoPFPIvysaurusTrackScore, "RecoPFPIvysaurusTrackScore[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPIvysaurusShowerScore", fRecoPFPIvysaurusShowerScore, "RecoPFPIvysaurusShowerScore[NRecoPFPs]/D");
+    fTree->Branch("RecoPFPIvysaurusPDG", fRecoPFPIvysaurusPDG, "RecoPFPIvysaurusPDG[NRecoPFPs]/I");  
+    fTree->Branch("RecoPFPIvysaurusIsTrack", fRecoPFPIvysaurusIsTrack, "RecoPFPIvysaurusIsTrack[NRecoPFPs]/I");
     ////////////////////////////
     // Track Info
     ////////////////////////////
@@ -576,6 +655,12 @@ void FDSelection::CCNuSelection::beginJob()
     fTree->Branch("RecoTrackRecoEndX", fRecoTrackRecoEndX, "RecoTrackRecoEndX[NRecoPFPs]/D");
     fTree->Branch("RecoTrackRecoEndY", fRecoTrackRecoEndY, "RecoTrackRecoEndY[NRecoPFPs]/D");
     fTree->Branch("RecoTrackRecoEndZ", fRecoTrackRecoEndZ, "RecoTrackRecoEndZ[NRecoPFPs]/D");
+    fTree->Branch("RecoTrackRecoStartDirX", fRecoTrackRecoStartDirX, "RecoTrackRecoStartDirX[NRecoPFPs]/D");
+    fTree->Branch("RecoTrackRecoStartDirY", fRecoTrackRecoStartDirY, "RecoTrackRecoStartDirY[NRecoPFPs]/D");
+    fTree->Branch("RecoTrackRecoStartDirZ", fRecoTrackRecoStartDirZ, "RecoTrackRecoStartDirZ[NRecoPFPs]/D");
+    fTree->Branch("RecoTrackRecoEndDirX", fRecoTrackRecoEndDirX, "RecoTrackRecoEndDirX[NRecoPFPs]/D");
+    fTree->Branch("RecoTrackRecoEndDirY", fRecoTrackRecoEndDirY, "RecoTrackRecoEndDirY[NRecoPFPs]/D");
+    fTree->Branch("RecoTrackRecoEndDirZ", fRecoTrackRecoEndDirZ, "RecoTrackRecoEndDirZ[NRecoPFPs]/D");    
     fTree->Branch("RecoTrackRecoUpstreamX", fRecoTrackRecoUpstreamX, "RecoTrackRecoUpstreamX[NRecoPFPs]/D");
     fTree->Branch("RecoTrackRecoUpstreamY", fRecoTrackRecoUpstreamY, "RecoTrackRecoUpstreamY[NRecoPFPs]/D");
     fTree->Branch("RecoTrackRecoUpstreamZ", fRecoTrackRecoUpstreamZ, "RecoTrackRecoUpstreamZ[NRecoPFPs]/D");
@@ -619,7 +704,14 @@ void FDSelection::CCNuSelection::beginJob()
     fTree->Branch("SelLongestTrackRecoMom", &fSelLongestTrackRecoMom);
     fTree->Branch("SelLongestTrackNumuEnu", &fSelLongestTrackNumuEnu);
     fTree->Branch("SelLongestTrackNumuEHad", &fSelLongestTrackNumuEHad);
-
+    fTree->Branch("SelIvysaurusTrackSelf", &fSelIvysaurusTrackSelf);
+    fTree->Branch("SelIvysaurusTrackIndex", &fSelIvysaurusTrackIndex);
+    fTree->Branch("SelIvysaurusTrackScore", &fSelIvysaurusTrackScore);
+    fTree->Branch("SelIvysaurusTrackContained", &fSelIvysaurusTrackScore);
+    fTree->Branch("SelIvysaurusTrackContained", &fSelIvysaurusTrackContained);
+    fTree->Branch("SelIvysaurusTrackRecoMom", &fSelIvysaurusTrackRecoMom);
+    fTree->Branch("SelIvysaurusTrackNumuEnu", &fSelIvysaurusTrackNumuEnu);
+    fTree->Branch("SelIvysaurusTrackNumuEHad", &fSelIvysaurusTrackNumuEHad);
     ///////////////////////////
     // Shower Info
     ///////////////////////////
@@ -686,6 +778,11 @@ void FDSelection::CCNuSelection::beginJob()
     fTree->Branch("SelShowerHighestEnergy", &fSelShowerHighestEnergy);
     fTree->Branch("SelEnergyShowerNueEnu", &fSelEnergyShowerNueEnu);
     fTree->Branch("SelEnergyShowerNueEHad", &fSelEnergyShowerNueEHad);
+    fTree->Branch("SelIvysaurusShowerSelf", &fSelIvysaurusShowerSelf);
+    fTree->Branch("SelIvysaurusShowerIndex", &fSelIvysaurusShowerIndex);
+    fTree->Branch("SelIvysaurusShowerScore", &fSelIvysaurusShowerScore);
+    fTree->Branch("SelIvysaurusShowerNueEnu", &fSelIvysaurusShowerNueEnu);
+    fTree->Branch("SelIvysaurusShowerNueEHad", &fSelIvysaurusShowerNueEHad);   
 }
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -729,6 +826,7 @@ void FDSelection::CCNuSelection::Reset()
     ////////////////////////////////////////
     // Pandora maps
     ////////////////////////////////////////
+    fRollUpMap.clear();    
     fMCParticleMap.clear();
     fPFPMap.clear();
     fReconstructedMCParticles.clear();
@@ -804,6 +902,24 @@ void FDSelection::CCNuSelection::Reset()
     fCVNResultNumu = kDefDoub;
     fCVNResultNutau = kDefDoub;
     fCVNResultNC = kDefDoub;
+
+    ////////////////////////////
+    // Hit info
+    ////////////////////////////   
+    fNHits = 0;
+    for (int i = 0; i < kMaxHits; i++)
+    {
+        fHitTick[i] = kDefDoub;
+        fHitWire[i] = kDefDoub;
+        fHitHIPScore[i] = kDefDoub;
+        fHitMIPScore[i] = kDefDoub;
+        fHitDiffuseScore[i] = kDefDoub;
+        fHitEMShowerScore[i] = kDefDoub;
+        fHitEMTrackScore[i] = kDefDoub;
+        fHitTrackScore[i] = kDefDoub;
+        fHitShowerScore[i] = kDefDoub;
+    } 
+
     ////////////////////////////
     // PFParticle info
     ////////////////////////////
@@ -825,12 +941,14 @@ void FDSelection::CCNuSelection::Reset()
         ////////////////////////////  
         // Truth
         fRecoPFPTruePDG[i] = kDefInt;
+        fRecoPFPTrueIsMichel[i] = kDefInt;
+        fRecoPFPTrueIsDR[i] = kDefInt;        
         fRecoPFPTrueTrackID[i] = kDefInt;
         fRecoPFPTruePrimary[i] = false;
-        fRecoPFPTrueMomX[i] = kDefDoub;
-        fRecoPFPTrueMomY[i] = kDefDoub;
-        fRecoPFPTrueMomZ[i] = kDefDoub;
-        fRecoPFPTrueMomT[i] = kDefDoub;
+        fRecoPFPTrueMom[i] = kDefDoub;
+        fRecoPFPTrueDirX[i] = kDefDoub;
+        fRecoPFPTrueDirY[i] = kDefDoub;
+        fRecoPFPTrueDirZ[i] = kDefDoub;
         fRecoPFPTrueStartX[i] = kDefDoub;
         fRecoPFPTrueStartY[i] = kDefDoub;
         fRecoPFPTrueStartZ[i] = kDefDoub;
@@ -855,7 +973,16 @@ void FDSelection::CCNuSelection::Reset()
         fRecoPFPRecoNChildPFP[i] = kDefInt;
         fRecoPFPRecoNChildTrackPFP[i] = kDefInt;
         fRecoPFPRecoNChildShowerPFP[i] = kDefInt;
-
+        fRecoPFPIvysaurusMuonScore[i] = kDefDoub;
+        fRecoPFPIvysaurusProtonScore[i] = kDefDoub;
+        fRecoPFPIvysaurusPionScore[i] = kDefDoub;
+        fRecoPFPIvysaurusElectronScore[i] = kDefDoub;
+        fRecoPFPIvysaurusMichelDRScore[i] = kDefDoub;
+        fRecoPFPIvysaurusPhotonScore[i] = kDefDoub;
+        fRecoPFPIvysaurusTrackScore[i] = kDefDoub;
+        fRecoPFPIvysaurusShowerScore[i] = kDefDoub;
+        fRecoPFPIvysaurusPDG[i] = kDefInt;   
+        fRecoPFPIvysaurusIsTrack[i] = kDefInt;        
         ////////////////////////////
         // Track stuff
         ////////////////////////////
@@ -866,6 +993,12 @@ void FDSelection::CCNuSelection::Reset()
         fRecoTrackRecoEndX[i] = kDefDoub;
         fRecoTrackRecoEndY[i] = kDefDoub;
         fRecoTrackRecoEndZ[i] = kDefDoub;
+        fRecoTrackRecoStartDirX[i] = kDefDoub;
+        fRecoTrackRecoStartDirY[i] = kDefDoub;
+        fRecoTrackRecoStartDirZ[i] = kDefDoub;
+        fRecoTrackRecoEndDirX[i] = kDefDoub;
+        fRecoTrackRecoEndDirY[i] = kDefDoub;
+        fRecoTrackRecoEndDirZ[i] = kDefDoub;
         fRecoTrackRecoUpstreamX[i] = kDefDoub;
         fRecoTrackRecoUpstreamY[i] = kDefDoub;
         fRecoTrackRecoUpstreamZ[i] = kDefDoub;
@@ -961,6 +1094,13 @@ void FDSelection::CCNuSelection::Reset()
     fSelLongestTrackRecoMom = kDefDoub;
     fSelLongestTrackNumuEnu = kDefDoub;
     fSelLongestTrackNumuEHad = kDefDoub;
+    fSelIvysaurusTrackSelf = -1;
+    fSelIvysaurusTrackIndex = -1;
+    fSelIvysaurusTrackScore = kDefDoub;
+    fSelIvysaurusTrackContained = -1;
+    fSelIvysaurusTrackRecoMom = kDefDoub;
+    fSelIvysaurusTrackNumuEnu = kDefDoub;
+    fSelIvysaurusTrackNumuEHad = kDefDoub;
 
     fSelShowerPandrizzleSelf = -1;
     fSelShowerPandrizzleIndex = -1;
@@ -973,6 +1113,11 @@ void FDSelection::CCNuSelection::Reset()
     fSelShowerHighestEnergy = kDefDoub;
     fSelEnergyShowerNueEnu = kDefDoub;
     fSelEnergyShowerNueEHad = kDefDoub;
+    fSelIvysaurusShowerSelf = -1;
+    fSelIvysaurusShowerIndex = -1;
+    fSelIvysaurusShowerScore = kDefDoub;
+    fSelIvysaurusShowerNueEnu = kDefDoub;
+    fSelIvysaurusShowerNueEHad = kDefDoub;    
 }
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -1011,20 +1156,62 @@ void FDSelection::CCNuSelection::GetEventInfo(art::Event const & evt)
 
     // Get CVN results
     art::Handle<std::vector<cvn::Result>> cvnResult;
-    evt.getByLabel(fCVNModuleLabel, cvnResult);
-
-    if (!cvnResult->empty()) 
+    if (evt.getByLabel(fCVNModuleLabel, cvnResult) && !cvnResult->empty())
     {
-        fCVNResultNue = (*cvnResult)[0].GetNueProbability();
-        fCVNResultNumu = (*cvnResult)[0].GetNumuProbability();
+        fCVNResultNue   = (*cvnResult)[0].GetNueProbability();
+        fCVNResultNumu  = (*cvnResult)[0].GetNumuProbability();
         fCVNResultNutau = (*cvnResult)[0].GetNutauProbability();
-        fCVNResultNC = (*cvnResult)[0].GetNCProbability();
+        fCVNResultNC    = (*cvnResult)[0].GetNCProbability();
     }
 
     // Get neutrino energy (from all hits)
     std::unique_ptr<dune::EnergyRecoOutput> energyRecoHandle(std::make_unique<dune::EnergyRecoOutput>(
         fNeutrinoEnergyRecoAlg.CalculateNeutrinoEnergy(evt, false)));
     fRecoENuAllHits = energyRecoHandle->fNuLorentzVector.E();
+}
+
+//////////////////////////////////////////////////////////////////////////////////
+
+void FDSelection::CCNuSelection::FillHitInfo(art::Event const & evt)
+{
+    auto const& wireReadoutGeom = art::ServiceHandle<geo::WireReadout const>()->Get();
+    auto const detProp = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataFor(evt);
+
+    art::ValidHandle<std::vector<recob::Hit>> hitHandle = evt.getValidHandle<std::vector<recob::Hit>>(fHitsModuleLabel);
+    std::vector<art::Ptr<recob::Hit>> hitVector;
+    if (hitHandle.isValid()) { art::fill_ptr_vector(hitVector, hitHandle); }
+
+    // Check hit associations exist in the file
+    art::Handle<pandorapid::PandoraPIDResult> hitPIDs;
+    if (evt.getByLabel(fRecoModuleLabel, hitPIDs))
+    {
+        art::FindManyP<pandorapid::PandoraPIDResult> hitPIDAssoc(hitHandle, evt, fRecoModuleLabel);
+
+        fNHits = hitVector.size();
+        for (unsigned int iHit = 0; iHit <  hitVector.size(); iHit++)
+        {
+            const art::Ptr<recob::Hit> &hit = hitVector.at(iHit);
+            const geo::WireID hit_WireID(hit->WireID());
+            const double hit_Time(hit->PeakTime());
+            auto const xyz = wireReadoutGeom.Wire(hit_WireID).GetCenter();
+            const double z0_cm(xyz.Z());
+
+            fHitTick[iHit] = hit_Time;
+            fHitWire[iHit] = z0_cm;
+
+            const std::vector<art::Ptr<pandorapid::PandoraPIDResult>> hitPIDVector = hitPIDAssoc.at(hit.key());
+            if (hitPIDVector.size() == 1)
+            {
+                fHitHIPScore[iHit] = hitPIDVector.at(0)->GetPIDScores().at(pandorapid::ParticleType::HIP);
+                fHitMIPScore[iHit] = hitPIDVector.at(0)->GetPIDScores().at(pandorapid::ParticleType::MIP);
+                fHitDiffuseScore[iHit] = hitPIDVector.at(0)->GetPIDScores().at(pandorapid::ParticleType::DIFFUSE);
+                fHitEMShowerScore[iHit] = hitPIDVector.at(0)->GetPIDScores().at(pandorapid::ParticleType::EM_SHOWER);
+                fHitEMTrackScore[iHit] = hitPIDVector.at(0)->GetPIDScores().at(pandorapid::ParticleType::EM_TRACK);
+                fHitTrackScore[iHit] = hitPIDVector.at(0)->GetPIDScores().at(pandorapid::ParticleType::TRACK);
+                fHitShowerScore[iHit] = hitPIDVector.at(0)->GetPIDScores().at(pandorapid::ParticleType::SHOWER);
+            }
+        }
+    }
 }
 
 //////////////////////////////////////////////////////////////////////////////////
@@ -1237,7 +1424,7 @@ void FDSelection::CCNuSelection::FillPFParticleInfo(art::Event const & evt)
     std::vector<art::Ptr<recob::PFParticle>> nuChildren = dune_ana::DUNEAnaPFParticleUtils::GetChildParticles(nuPFP, evt, fRecoModuleLabel); 
     std::vector<art::Ptr<recob::PFParticle>> pfps = dune_ana::DUNEAnaEventUtils::GetPFParticles(evt, fRecoModuleLabel);
     std::vector<art::Ptr<recob::Hit>> eventHitList = dune_ana::DUNEAnaEventUtils::GetHits(evt, fHitsModuleLabel);
-
+    
     int pfpIndex = -1;
     fNRecoPFPs = 0;
 
@@ -1299,12 +1486,12 @@ void FDSelection::CCNuSelection::FillPFParticleInfo(art::Event const & evt)
         // Child particle info
         FillChildPFPInformation(pfp, evt, fRecoPFPRecoNChildPFP[pfpIndex], fRecoPFPRecoNChildTrackPFP[pfpIndex], fRecoPFPRecoNChildShowerPFP[pfpIndex]);
 
-        int g4id = TruthMatchUtils::TrueParticleIDFromTotalRecoHits(clockData, pfpHits, 1);
+        const int g4id = IvysaurusUtils::TrueParticleIDFromTotalRecoHits(clockData, pfpHits, fRollUpMap);
 
         if (TruthMatchUtils::Valid(g4id))
         {
-            fRecoPFPRecoCompleteness[pfpIndex] = FDSelectionUtils::CompletenessFromTrueParticleID(clockData, pfpHits, eventHitList, g4id);
-            fRecoPFPRecoHitPurity[pfpIndex] = FDSelectionUtils::HitPurityFromTrueParticleID(clockData, pfpHits, g4id);
+            fRecoPFPRecoCompleteness[pfpIndex] = IvysaurusUtils::CompletenessFromTrueParticleID(clockData, fRollUpMap, pfpHits, eventHitList, g4id);
+            fRecoPFPRecoHitPurity[pfpIndex] = IvysaurusUtils::HitPurityFromTrueParticleID(clockData, fRollUpMap, pfpHits, g4id);
 
             art::ServiceHandle<cheat::ParticleInventoryService> pi_serv;
             const simb::MCParticle* matched_mcparticle = pi_serv->ParticleList().at(g4id);
@@ -1320,18 +1507,114 @@ void FDSelection::CCNuSelection::FillPFParticleInfo(art::Event const & evt)
                 else 
                     fRecoPFPTruePrimary[pfpIndex] = false;
 
-                fRecoPFPTrueMomX[pfpIndex] = matched_mcparticle->Momentum().X();
-                fRecoPFPTrueMomY[pfpIndex] = matched_mcparticle->Momentum().Y();
-                fRecoPFPTrueMomZ[pfpIndex] = matched_mcparticle->Momentum().Z();
+                fRecoPFPTrueMom[pfpIndex] = matched_mcparticle->Momentum().P();
+                if (matched_mcparticle->Momentum().P() != 0) 
+                {                    
+                    fRecoPFPTrueDirX[pfpIndex] = matched_mcparticle->Momentum().Vect().Unit().X();
+                    fRecoPFPTrueDirY[pfpIndex] = matched_mcparticle->Momentum().Vect().Unit().Y();
+                    fRecoPFPTrueDirZ[pfpIndex] = matched_mcparticle->Momentum().Vect().Unit().Z();
+                }
                 fRecoPFPTrueStartX[pfpIndex] = matched_mcparticle->Position(0).X();
                 fRecoPFPTrueStartY[pfpIndex] = matched_mcparticle->Position(0).Y();
                 fRecoPFPTrueStartZ[pfpIndex] = matched_mcparticle->Position(0).Z();
                 fRecoPFPTrueEndX[pfpIndex] = matched_mcparticle->EndPosition().X();
                 fRecoPFPTrueEndY[pfpIndex] = matched_mcparticle->EndPosition().Y();
                 fRecoPFPTrueEndZ[pfpIndex] = matched_mcparticle->EndPosition().Z();
+
+                fRecoPFPTrueIsMichel[pfpIndex] = 0;
+                fRecoPFPTrueIsDR[pfpIndex] = 0;
+                
+                // Is Michel or DR? (ignore 'primaries')
+                const int absPDG(std::abs(matched_mcparticle->PdgCode()));
+                if ((absPDG == 11) && (matched_mcparticle->Mother() != 0))
+                {
+                    simb::MCParticle* parentMC = pi_serv->ParticleList().at(matched_mcparticle->Mother());
+
+                    if ((matched_mcparticle->Process() == "muIoni") && (std::abs(parentMC->PdgCode()) == 13))
+                    {
+                        fRecoPFPTrueIsDR[pfpIndex] = 1;
+                    }
+                    else if (std::abs(parentMC->PdgCode()) == 13)
+                    {
+                        bool hasNumu = false, hasNue = false, hasElectron = false;
+                        for (int iChild = 0; iChild < parentMC->NumberDaughters(); ++iChild)
+                        {
+                            const int childTrackId = parentMC->Daughter(iChild);
+
+                            if (fMCParticleMap.find(childTrackId) == fMCParticleMap.end())
+                                continue;
+
+                            const art::Ptr<simb::MCParticle> &childMCParticle = fMCParticleMap.at(childTrackId);
+                            const int childPDG = std::abs(childMCParticle->PdgCode());
+                            if (childPDG == 11)
+                                hasElectron = true;
+                            else if (childPDG == 12)
+                                hasNue = true;
+                            else if (childPDG == 14)
+                                hasNumu = true;
+                        }
+                        
+                        fRecoPFPTrueIsMichel[pfpIndex] = (hasNumu && hasNue && hasElectron) ? 1 : 0;
+                    }
+                }
             }
         }
 
+        // Get PandoraPID scores
+        art::ValidHandle<std::vector<recob::PFParticle>> pfpHandle = evt.getValidHandle<std::vector<recob::PFParticle>>(fRecoModuleLabel);
+        art::FindManyP<pandorapid::PandoraPIDResult> pfpPIDAssn(pfpHandle, evt, fPandoraPIDModuleLabel);
+        std::vector<art::Ptr<pandorapid::PandoraPIDResult>> pandoraPIDResultVec(pfpPIDAssn.at(pfp.key()));
+
+        if (!pandoraPIDResultVec.empty())
+        {
+            art::Ptr<pandorapid::PandoraPIDResult> pandoraPIDResult(pandoraPIDResultVec.front());
+            const pandorapid::ParticleTypeScores &ivysaurusScores(pandoraPIDResult->GetPIDScores());
+            
+            fRecoPFPIvysaurusMuonScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::MUON);
+            fRecoPFPIvysaurusProtonScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::PROTON);
+            fRecoPFPIvysaurusPionScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::PION);
+            fRecoPFPIvysaurusElectronScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::ELECTRON);
+            fRecoPFPIvysaurusMichelDRScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::MICHELDR);
+            fRecoPFPIvysaurusPhotonScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::PHOTON);
+            fRecoPFPIvysaurusTrackScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::TRACK);
+            fRecoPFPIvysaurusShowerScore[pfpIndex] = ivysaurusScores.at(pandorapid::ParticleType::SHOWER);
+            
+            std::pair<pandorapid::ParticleType, float> ivysaurusPrediction(pandoraPIDResult->GetPredictedParticleType(ivysaurusScores));
+            const int ivyIsTrack = (fRecoPFPIvysaurusTrackScore[pfpIndex] > fRecoPFPIvysaurusShowerScore[pfpIndex]) ? 1 : 0;
+            
+            int ivyPDG = -1;
+            switch (ivysaurusPrediction.first)
+            {
+                case pandorapid::ParticleType::MUON:
+                    ivyPDG = 13;
+                    break;
+                case pandorapid::ParticleType::PROTON:
+                    ivyPDG = 2212;
+                    break;
+                case pandorapid::ParticleType::PION:
+                    ivyPDG = 211;
+                    break;                    
+                case pandorapid::ParticleType::KAON:
+                    ivyPDG = 321;
+                    break;
+                case pandorapid::ParticleType::ELECTRON:
+                    ivyPDG = 11;
+                    break;
+                case pandorapid::ParticleType::MICHELDR:
+                    ivyPDG = 777;
+                    break;                    
+                case pandorapid::ParticleType::PHOTON:
+                    ivyPDG = 22;
+                    break;
+                default:
+                    break;
+            }
+        
+            
+            fRecoPFPIvysaurusPDG[pfpIndex] = ivyPDG;
+            fRecoPFPIvysaurusIsTrack[pfpIndex] = ivyIsTrack;
+        }
+        
         // Fill the track & shower information
         FillRecoTrackInfo(evt, pfp, pfpIndex);
         FillRecoShowerInfo(evt, pfp, pfpIndex);
@@ -1383,6 +1666,12 @@ void FDSelection::CCNuSelection::FillRecoTrackInfo(art::Event const & evt, const
     fRecoTrackRecoEndX[pfpIndex] = trackEnd.X();
     fRecoTrackRecoEndY[pfpIndex] = trackEnd.Y();
     fRecoTrackRecoEndZ[pfpIndex] = trackEnd.Z();
+    fRecoTrackRecoStartDirX[pfpIndex] = track->StartDirection().X();
+    fRecoTrackRecoStartDirY[pfpIndex] = track->StartDirection().Y();
+    fRecoTrackRecoStartDirZ[pfpIndex] = track->StartDirection().Z();
+    fRecoTrackRecoEndDirX[pfpIndex] = track->EndDirection().X();
+    fRecoTrackRecoEndDirY[pfpIndex] = track->EndDirection().Y();
+    fRecoTrackRecoEndDirZ[pfpIndex] = track->EndDirection().Z();
 
     if (fRecoTrackRecoEndZ[pfpIndex] > fRecoTrackRecoStartZ[pfpIndex])
     {
@@ -1561,6 +1850,9 @@ void FDSelection::CCNuSelection::RunTrackSelection(art::Event const & evt)
 
     // Longest Length
     RunLongestLengthTrackSelection();
+
+    // Ivysaurus
+    RunIvysaurusTrackSelection();
 }
 
 ///////////////////////////////////////////////////////////////
@@ -1619,6 +1911,37 @@ void FDSelection::CCNuSelection::RunLongestLengthTrackSelection()
     }
 }
 
+///////////////////////////////////////////////////////////////
+
+void FDSelection::CCNuSelection::RunIvysaurusTrackSelection()
+{
+    float highestIvysaurusMuonScore = -1.f;
+
+    for (int i = 0; i < fNRecoPFPs; ++i)
+    {
+        if (!fRecoPFPIsPrimary[i])
+            continue;
+
+        if (fRecoPFPSelf[i] < 0)
+            continue;
+
+        if ((fRecoPFPIvysaurusMuonScore[i] < highestIvysaurusMuonScore) ||
+            (std::fabs(fRecoPFPIvysaurusMuonScore[i] - highestIvysaurusMuonScore) < std::numeric_limits<float>::epsilon()))
+        {
+            continue;
+        }
+
+        highestIvysaurusMuonScore = fRecoPFPIvysaurusMuonScore[i];
+        fSelIvysaurusTrackSelf = fRecoPFPSelf[i];
+        fSelIvysaurusTrackIndex = i;
+        fSelIvysaurusTrackScore = fRecoPFPIvysaurusMuonScore[i];
+        fSelIvysaurusTrackContained = fRecoTrackRecoContained[i];
+        fSelIvysaurusTrackRecoMom = fNumuRecoMomLep[i];
+        fSelIvysaurusTrackNumuEnu = fNumuRecoENu[i];
+        fSelIvysaurusTrackNumuEHad = fNumuRecoEHad[i];
+    }
+}
+
 ///////////////////////////////////////////////////////////////////////////////////
 
 void FDSelection::CCNuSelection::RunShowerSelection(art::Event const & evt)
@@ -1628,6 +1951,9 @@ void FDSelection::CCNuSelection::RunShowerSelection(art::Event const & evt)
 
     // HighestEnergy
     RunHighestEnergyShowerSelection();
+
+    // Ivysaurus
+    RunIvysaurusShowerSelection();
 }
 
 //////////////////////////////////////////////////////////////////
@@ -1700,6 +2026,35 @@ void FDSelection::CCNuSelection::RunHighestEnergyShowerSelection()
         fSelShowerHighestEnergy = fRecoShowerRecoEnergy[i][2];
         fSelEnergyShowerNueEnu = fNueRecoENu[i];
         fSelEnergyShowerNueEHad = fNueRecoEHad[i];
+    }
+}
+
+///////////////////////////////////////////////////////////////
+
+void FDSelection::CCNuSelection::RunIvysaurusShowerSelection()
+{
+    float highestIvysaurusElectronScore = -1.f;
+
+    for (int i = 0; i < fNRecoPFPs; ++i)
+    {
+        if (!fRecoPFPIsPrimary[i])
+            continue;
+
+        if (fRecoPFPSelf[i] < 0)
+            continue;
+
+        if ((fRecoPFPIvysaurusElectronScore[i] < highestIvysaurusElectronScore) ||
+            (std::fabs(fRecoPFPIvysaurusElectronScore[i] - highestIvysaurusElectronScore) < std::numeric_limits<float>::epsilon()))
+        {
+            continue;
+        }
+
+        highestIvysaurusElectronScore = fRecoPFPIvysaurusElectronScore[i];
+        fSelIvysaurusShowerSelf = fRecoPFPSelf[i];
+        fSelIvysaurusShowerIndex = i;
+        fSelIvysaurusShowerScore = fRecoPFPIvysaurusElectronScore[i];
+        fSelIvysaurusShowerNueEnu = fNueRecoENu[i];
+        fSelIvysaurusShowerNueEHad = fNueRecoEHad[i];
     }
 }
 
