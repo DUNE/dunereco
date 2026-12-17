@@ -1,4 +1,11 @@
 #include "LowEUtils.h"
+#include "LikelihoodComputer.h"
+#include "LowECluster.h"
+#include "lardataobj/RecoBase/OpFlash.h"
+#include <TEfficiency.h>
+#include <TParameter.h>
+#include "canvas/Persistency/Provenance/ProcessHistory.h"
+#include "fhiclcpp/ParameterSetRegistry.h"
 // move WireReadout.h here to avoid problem with range when building root dictionary
 #include "larcore/Geometry/Geometry.h"
 #include "larcorealg/Geometry/GeometryCore.h"
@@ -40,7 +47,7 @@ namespace lowe
     fAdjOpFlashMinPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashMinPELightMap", {})), // Light map file and histogram name for light map attenuation
     fAdjOpFlashMaxPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashMaxPELightMap", {})), // Light map file and histogram name for light map attenuation
     fAdjOpFlashPELightMap(p.get<std::vector<std::pair<std::string, std::vector<double>>>>("AdjOpFlashPELightMap", {})), // Light map file and histogram name for PE attenuation
-    fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")), // Method to match flashes ("maximum" or "light_map")
+    fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")), // Method to match flashes ("maximum" or "light_map" or "maximumlikelihood")
     fFlashMatchByPELightMapExponent(p.get<float>("FlashMatchByPELightMapExponent", 1)), // 0 implies matching against absolute PE error, 1 against relative PE error, 2 adds an additional weight to higher PE flashes.
     producer(new ProducerUtils(p))
   {
@@ -1384,7 +1391,8 @@ namespace lowe
     const std::vector<art::Ptr<recob::OpFlash>> &PDSFlashes,
     const detinfo::DetectorClocksData &clockData,
     const art::Event &evt,
-    bool debug)
+    bool debug,
+    LikelihoodComputer *likelihoodComputer)
   /*
   Match the main cluster in SolarClusterVector to the best matching PDS flash in PDSFlashes.
   Returns the index of the matched flash, or -1 if no match is found.
@@ -1393,6 +1401,7 @@ namespace lowe
   - clockData: detector clocks data for time conversions
   - evt: art event for geometry and detector properties
   - debug: if true, print debug information
+  - likelihoodComputer: if null, the flash with the largest PE is matched, otherwise the one with the lowest negative log-likelihood
   */
   {
     std::string sFlashMatching = "LowEUtils::MatchPDSFlash " + ProducerUtils::str(SolarClusterVector.size()) + " clusters and " + ProducerUtils::str(PDSFlashes.size()) + " flashes found in the event\n";
@@ -1443,6 +1452,7 @@ namespace lowe
     int matchedFlashIndex = -1;
     double matchedFlashPE = 0.0;
     double matchedRecoX = -1e6;
+    float matchedNLL = 1e9;
     // Loop through the flashes to find the best match
     for (int i = 0; i < int(PDSFlashes.size()); i++)
     {
@@ -1457,7 +1467,8 @@ namespace lowe
       if (dT > driftTime || dT < 0) {
         continue; // Skip this flash if it's too far in time or in the future
       }
-      if (int(flash->PEs().size()) < fAdjOpFlashMinNHitCut || *std::max_element(flash->PEs().begin(), flash->PEs().end()) / flash->TotalPE() > fAdjOpFlashMaxPERatioCut) {
+      int n_channels_with_pe = std::count_if(flash->PEs().begin(), flash->PEs().end(), [](double pe) { return pe > 0; });
+      if (n_channels_with_pe < fAdjOpFlashMinNHitCut || *std::max_element(flash->PEs().begin(), flash->PEs().end()) / flash->TotalPE() > fAdjOpFlashMaxPERatioCut) {
         continue; // Skip flashes with insufficient hits or too much concentration in one XA
       }
       if ( SelectPDSFlashPE(driftTime, dT, clusterCharge, flashPE) )
@@ -1524,8 +1535,11 @@ namespace lowe
         continue; // Unknown geometry, skip this matching
         }
 
-        if (flashPE > matchedFlashPE || matchedFlashIndex == -1) {
-            // If this flash has more PE than the previous best match, update the match
+        float NLL = 0.;
+        if (likelihoodComputer) NLL = likelihoodComputer->GetNegativeLogLikelihoodMatch(*mainCluster, *flash);
+        const bool isBetter = likelihoodComputer ? NLL < matchedNLL : flashPE > matchedFlashPE;
+        if (isBetter || matchedFlashIndex == -1) {
+            matchedNLL = NLL;
             matchedFlashPE = flashPE;
             matchedFlashIndex = i;
             matchedRecoX = clusterX;
@@ -1546,6 +1560,26 @@ namespace lowe
     return matchedFlashIndex; // Return the index of the matched flash or -1 if no match found
   } // MatchPDSFlash
 
+
+float LowEUtils::GetLikelihoodFlashMatch(
+    const double &clusterTime,
+    const double &clusterCharge,
+    const double &clusterY,
+    const double &clusterZ,
+    const double &flashTime,
+    const std::vector<double> &flashPEperOpDet,
+    LikelihoodComputer &likelihoodComputer)
+  {
+    // Create temporary cluster and flash objects
+    solar::LowECluster cluster = solar::LowECluster();
+    cluster.initialize({0, static_cast<float>(clusterY), static_cast<float>(clusterZ)}, 0, 0, 0, 0,
+                        clusterCharge, clusterTime, 0, 0., {});
+    auto flash = recob::OpFlash(flashTime, 0., 0., 0.,
+                                flashPEperOpDet, false, 0, 0., 0., 0., 0., 0., 0., 0., {}, {});
+
+    
+    return likelihoodComputer.GetNegativeLogLikelihoodMatch(cluster, flash);
+  }
 
   bool LowEUtils::SelectPDSFlashPE(
     const float &TPCDriftTime,
@@ -1701,7 +1735,9 @@ namespace lowe
     const float &RefOpFlashTime,
     const float &RefOpFlashPE,
     const float &OpFlashTime,
-    const float &OpFlashPE)
+    const float &OpFlashPE,
+    const float &MFlashNegativeLogLikelihood,
+    const float &OpFlashNegativeLogLikelihood)
   /*
   Select PDS flash based on time and PE. There are 2 options: "maximum" or "light_map"
   - TPCDriftTime: total drift time in the TPC
@@ -1734,6 +1770,14 @@ namespace lowe
         return false;
       }
     }
+    else if (fFlashMatchBy == "maximumlikelihood") {
+      if (OpFlashNegativeLogLikelihood < MFlashNegativeLogLikelihood) {
+        return true;
+      }
+      else {
+        return false;
+      }
+    }
     else {
       // If the flashMatchBy is not "maximum" print a warning
       if (fFlashMatchBy != "maximum") {
@@ -1747,5 +1791,93 @@ namespace lowe
         return false;
       }
     }
+  }
+  
+  double LowEUtils::GetSimulationParameter(
+    const art::Run& run,
+    const std::string& current_process,
+    const std::string& key)
+  {
+    auto const& history = run.processHistory();
+    for (auto it = history.rbegin(); it != history.rend(); ++it) {
+      if (it->processName() == current_process) continue;
+      fhicl::ParameterSet pset;
+      if (!fhicl::ParameterSetRegistry::get(it->parameterSetID(), pset)) continue;
+      double value = 0.;
+      if (pset.get_if_present<double>(key, value)) {
+        mf::LogInfo("LowEUtils") << "Using " << key << " = " << value << " from process " << it->processName();
+        return value;
+      }
+    }
+    throw cet::exception("LowEUtils") << key << " not found in the configuration history of the input file.\n";
+  }
+
+  template <typename T>
+  static T* GetFromFile(TFile& file, const char* name)
+  {
+    T* object = file.Get<T>(name);
+    if (!object) {
+      throw cet::exception("LowEUtils") << name << " not found in " << file.GetName() << "\n";
+    }
+    return object;
+  }
+
+  void LowEUtils::SetLikelihoodComputer(
+    const art::Run& run,
+    const std::string& current_process,
+    const std::string& input_dir,
+    LikelihoodComputer& likelihood_computer)
+  {
+    const std::string geo_name = art::ServiceHandle<geo::Geometry>()->DetectorName();
+    std::string geom_identifier;
+    if (geo_name.find("dune10kt") != std::string::npos) {
+      geom_identifier = "dune10kt";
+    }
+    else if (geo_name.find("dunevd10kt") != std::string::npos) {
+      geom_identifier = "dunevd10kt";
+    }
+    else {
+      throw cet::exception("LowEUtils") << "Geometry " << geo_name << " not supported. Only dune10kt and dunevd10kt are supported.\n";
+    }
+
+    const double scint_yield = GetSimulationParameter(run, current_process, "services.LArPropertiesService.ElectronScintYield"); // [photons/MeV]
+    const double pde = GetSimulationParameter(run, current_process, "services.OpDetResponseInterface.QuantumEfficiency");
+    const double electron_lifetime = GetSimulationParameter(run, current_process, "services.DetectorPropertiesService.Electronlifetime"); // [us]
+    const double drift_velocity = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().DriftVelocity(); // [cm/us]
+    const double LY_times_PDE = scint_yield*pde;
+
+    TDirectory::TContext directory_context; // Restores gDirectory when the function returns
+    const std::string parametrizer_name = input_dir+"MLL_Parametrizer_"+geom_identifier+".root";
+    std::unique_ptr<TFile> parametrizer_file(TFile::Open(parametrizer_name.c_str(), "READ"));
+    if (!parametrizer_file || parametrizer_file->IsZombie()) {
+      throw cet::exception("LowEUtils") << "Cannot open " << parametrizer_name << "\n";
+    }
+    // TF1 and TGraphErrors are not owned by the file and outlive it
+    TF1* f_RecoExpDistr       = GetFromFile<TF1>(*parametrizer_file, "f_RecoExpDistr");
+    TF1* f_par1_trend         = GetFromFile<TF1>(*parametrizer_file, "f_par1_trend");
+    TF1* f_par2_trend         = GetFromFile<TF1>(*parametrizer_file, "f_par2_trend");
+    TGraphErrors* g_par1      = GetFromFile<TGraphErrors>(*parametrizer_file, "g_par1");
+    TGraphErrors* g_par2      = GetFromFile<TGraphErrors>(*parametrizer_file, "g_par2");
+    TEfficiency* he_hit_prob  = GetFromFile<TEfficiency>(*parametrizer_file, "he_hit_prob");
+    he_hit_prob->SetDirectory(nullptr); // Otherwise closing the file deletes it
+    const double trend_thr        = GetFromFile<TParameter<double>>(*parametrizer_file, "trend_thr")->GetVal();        // [PE]
+    const double charge_to_energy = GetFromFile<TParameter<double>>(*parametrizer_file, "charge_to_energy")->GetVal(); // [MeV/(ADC*tick)]
+
+    likelihood_computer = LikelihoodComputer(
+      TString((input_dir+"dunevis_"+geom_identifier+".root").c_str()),      // Visibility file name
+      geom_identifier,         // Geometry identifier
+      LY_times_PDE,          // Light yield times photo detector efficiency
+      he_hit_prob,           // Reconstruction probability TEfficiency
+      f_RecoExpDistr,       // PDF for extrapolation
+      f_par1_trend,         // Trend function for par1
+      f_par2_trend,         // Trend function for par2
+      drift_velocity,        // Drift velocity [cm/us]
+      g_par1,               // Graph for par1 values
+      g_par2,               // Graph for par2 values
+      trend_thr,             // Threshold for trend
+      electron_lifetime,     // Electron lifetime [us]
+      charge_to_energy       // Charge-to-energy factor [MeV/(ADC*tick)]
+    );
+    return;
   }
 } // namespace lowe

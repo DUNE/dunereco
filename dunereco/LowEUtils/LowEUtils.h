@@ -31,6 +31,7 @@
 #include "art/Framework/Core/ModuleMacros.h"
 #include "art/Framework/Principal/Event.h"
 #include "art/Framework/Principal/Handle.h"
+#include "art/Framework/Principal/Run.h"
 #include "art/Framework/Services/Registry/ServiceHandle.h"
 #include "canvas/Persistency/Common/Ptr.h"
 #include "canvas/Persistency/Common/PtrVector.h"
@@ -50,6 +51,7 @@
 #include <limits>
 #include <vector>
 
+#include "LikelihoodComputer.h"
 using namespace producer;
 
 namespace lowe
@@ -223,8 +225,18 @@ namespace lowe
                 const std::vector<art::Ptr<recob::OpFlash>> &PDSFlashes,
                 const detinfo::DetectorClocksData &clockData,
                 const art::Event &evt,
-                bool debug = false);
+                bool debug = false,
+                LikelihoodComputer *likelihoodComputer = nullptr);
 
+            float GetLikelihoodFlashMatch(
+                const double &clusterTime,
+                const double &clusterCharge,
+                const double &clusterY,
+                const double &clusterZ,
+                const double &flashTime,
+                const std::vector<double> &flashPEperOpDet,
+                LikelihoodComputer &likelihoodComputer);
+            
             bool SelectPDSFlashPE(
                 const float &TPCDriftTime,
                 const float &MatchedDriftTime,
@@ -258,7 +270,26 @@ namespace lowe
                 const float &RefOpFlashTime,
                 const float &RefOpFlashPe,
                 const float &OpFlashTime,
-                const float &OpFlashPE);
+                const float &OpFlashPE,
+                const float &MFlashNegativeLogLikelihood,
+                const float &OpFlashNegativeLogLikelihood);
+        
+            // Value of key in the latest process of the input file's configuration history
+            // that has it. The current process (current_process) is skipped.
+            double GetSimulationParameter(
+                const art::Run& run,
+                const std::string& current_process,
+                const std::string& key);
+
+            // Build the LikelihoodComputer from the MLL input files in input_dir. Light yield,
+            // photon-detection efficiency and electron lifetime come from the input file's
+            // configuration history, the drift velocity from the current DetectorPropertiesService,
+            // the trend threshold and the charge-to-energy factor from the parametrizer file.
+            void SetLikelihoodComputer(
+                const art::Run& run,
+                const std::string& current_process,
+                const std::string& input_dir,
+                LikelihoodComputer& likelihood_computer);
 
         // Declare member data here.
         private:
@@ -294,8 +325,8 @@ namespace lowe
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashMinPELightMap; // Light map file and histogram name for light map attenuation
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashMaxPELightMap; // Light map file and histogram name for light map attenuation
             const std::vector<std::pair<std::string, std::vector<double>>> fAdjOpFlashPELightMap;    // Light map file and histogram name for PE attenuation
-            const std::string fFlashMatchBy;                   // Method to match flashes ("maximum" or "light_map")
-            const float fFlashMatchByPELightMapExponent;         // Exponent for PE weighting in light map flash matching
+            const std::string fFlashMatchBy;                   // Method to match flashes ("maximum" or "light_map" or "maximumlikelihood")
+            const float fFlashMatchByPELightMapExponent;       // Exponent for PE weighting in light map flash matching
             std::unique_ptr<producer::ProducerUtils> producer; // Pointer to the ProducerUtils instance
     };
 } // namespace lowe
