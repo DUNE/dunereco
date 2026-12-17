@@ -225,15 +225,8 @@ namespace lowe
                 const std::vector<art::Ptr<recob::OpFlash>> &PDSFlashes,
                 const detinfo::DetectorClocksData &clockData,
                 const art::Event &evt,
-                bool debug = false);
-
-            int MatchPDSFlashMLL(
-                const std::vector<art::Ptr<solar::LowECluster>> &SolarClusterVector,
-                const std::vector<art::Ptr<recob::OpFlash>> &PDSFlashes,
-                const detinfo::DetectorClocksData &clockData,
-                const art::Event &evt,
-                LikelihoodComputer &likelihoodComputer,
-                bool debug = false);
+                bool debug = false,
+                LikelihoodComputer *likelihoodComputer = nullptr);
 
             float GetLikelihoodFlashMatch(
                 const double &clusterTime,

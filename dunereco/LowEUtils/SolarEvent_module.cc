@@ -221,12 +221,8 @@ namespace lowe
             int matchedFlashIndex = -1;
 
             if (!FlashPtr.empty()) {
-                if (fFlashMatchBy == "maximumlikelihood") {
-                    matchedFlashIndex = lowe->MatchPDSFlashMLL(EventCandidateVector[i], FlashPtr, clockData, evt, fLikelihoodComputer, fDebug);
-                }
-                else { // "maximum" or "light_map", handled inside MatchPDSFlash
-                    matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug);
-                }
+                LikelihoodComputer *likelihoodComputer = (fFlashMatchBy == "maximumlikelihood") ? &fLikelihoodComputer : nullptr;
+                matchedFlashIndex = lowe->MatchPDSFlash(EventCandidateVector[i], FlashPtr, clockData, evt, fDebug, likelihoodComputer);
 
                 if (matchedFlashIndex >= 0) {
                     art::Ptr<recob::OpFlash> matchedFlashPtr = FlashPtr[matchedFlashIndex];
