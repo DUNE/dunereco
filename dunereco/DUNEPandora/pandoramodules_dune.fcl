@@ -1,4 +1,5 @@
 #include "pandoramodularshowertools_dune.fcl"
+#include "pandorapid.fcl"
 
 BEGIN_PROLOG
 
@@ -138,7 +139,6 @@ dunefdvd_pandoraModularShowerCreation.ShowerFinderTools: [
   @local::dunefdvd_showertrajpointdedx
 ]
 
-
 dune_pandoraShowerCreation:
 {
     module_type:                                                    "LArPandoraShowerCreation"
@@ -148,6 +148,10 @@ dunefdhd_pandoraShowerCreation: @local::dune_pandoraShowerCreation
 dunefdhd_pandoraShowerCreation.UseAllParticles:                      true
 
 dunefdvd_pandoraShowerCreation: @local::dunefdhd_pandoraShowerCreation 
+
+dunefdhd_ivysaurus_pid: @local::pandora_pid
+dunefdhd_ivysaurus_pid.IvysaurusEvaluator.NetName: "PandoraNetworkData/PandoraNet_IvyEvaluator_All_DUNEFD_HD_v1_0_0.pt"
+
 
 
 dunefd_pandora:                                                      @local::dunefd_pandora_neutrino
