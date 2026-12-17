@@ -31,6 +31,7 @@
 #include "art/Framework/Core/ModuleMacros.h"
 #include "art/Framework/Principal/Event.h"
 #include "art/Framework/Principal/Handle.h"
+#include "art/Framework/Principal/Run.h"
 #include "art/Framework/Services/Registry/ServiceHandle.h"
 #include "canvas/Persistency/Common/Ptr.h"
 #include "canvas/Persistency/Common/PtrVector.h"
@@ -280,19 +281,22 @@ namespace lowe
                 const float &MFlashNegativeLogLikelihood,
                 const float &OpFlashNegativeLogLikelihood);
         
-            // Build the LikelihoodComputer from the MLL input files in input_dir.
-            // scint_yield [photons/MeV], pde (photon-detection efficiency used in the simulation),
-            // drift_velocity [cm/us], trend_thr [PE].
+            // Value of key in the latest process of the input file's configuration history
+            // that has it. The current process (current_process) is skipped.
+            double GetSimulationParameter(
+                const art::Run& run,
+                const std::string& current_process,
+                const std::string& key);
+
+            // Build the LikelihoodComputer from the MLL input files in input_dir. Light yield,
+            // photon-detection efficiency and electron lifetime come from the input file's
+            // configuration history, the drift velocity from the current DetectorPropertiesService,
+            // the trend threshold and the charge-to-energy factor from the parametrizer file.
             void SetLikelihoodComputer(
-                const double& scint_yield,
-                const double& pde,
-                const std::string& geom_identifier,
-                LikelihoodComputer& likelihood_computer,
+                const art::Run& run,
+                const std::string& current_process,
                 const std::string& input_dir,
-                double trend_thr,
-                double drift_velocity,
-                double electron_lifetime,
-                double charge_to_energy);
+                LikelihoodComputer& likelihood_computer);
 
         // Declare member data here.
         private:

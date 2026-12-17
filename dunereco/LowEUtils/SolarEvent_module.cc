@@ -15,11 +15,6 @@
 
 #include "dunereco/LowEUtils/LowEEvent.h"
 #include "dunereco/LowEUtils/LikelihoodComputer.h"
-
-#include "art/Framework/Principal/Run.h"
-#include "larcore/Geometry/Geometry.h"
-#include "canvas/Persistency/Provenance/ProcessHistory.h"
-#include "fhiclcpp/ParameterSetRegistry.h"
 #include "dunereco/LowEUtils/LowEUtils.h"
 
 using namespace solar;
@@ -42,9 +37,6 @@ namespace lowe
         void produce(art::Event &);
 
     private:
-        // Simulation parameter read from the configuration history stored in the input file.
-        double GetSimulationParameter(art::Run const &run, std::string const &key) const;
-
         // The parameters we'll read from the .fcl file.
         std::string fSignalLabel;   // Input tag for MCTruth label
         std::string fGEANTLabel;    // Input tag for GEANT label
@@ -52,8 +44,6 @@ namespace lowe
         std::string fOpFlashLabel;  // Input tag for OpFlash collection
         std::string fFlashMatchBy;  // Flash-matching algorithm ("maximum", "light_map" or "maximumlikelihood")
         std::string fLikelihoodInputDir; // Directory with the MLL input files (required for "maximumlikelihood")
-        double fTrendThreshold;     // Transition value [PE] to the extrapolated PDF parameters in the MLL
-        double fChargeToEnergy;     // Charge-to-energy factor [MeV/(ADC*tick)] of the MLL energy estimate
         LikelihoodComputer fLikelihoodComputer; // Likelihood computer for flash matching
         bool fLikelihoodComputerSet = false;    // True once fLikelihoodComputer has been built
         bool fDebug;
@@ -85,8 +75,6 @@ namespace lowe
         fOpFlashLabel(p.get<std::string>("OpFlashLabel", "solarflash")),
         fFlashMatchBy(p.get<std::string>("FlashMatchBy", "maximum")),
         fLikelihoodInputDir(""),
-        fTrendThreshold(p.get<double>("TrendThreshold", 20.0)),
-        fChargeToEnergy(p.get<double>("ChargeToEnergy", 8.8e-3)),
         fDebug(p.get<bool>("Debug", false)),
         lowe(new lowe::LowEUtils(p)),
         producer(new producer::ProducerUtils(p))
@@ -103,44 +91,11 @@ namespace lowe
     }
 
     //--------------------------------------------------------------------------
-    double SolarEvent::GetSimulationParameter(art::Run const &run, std::string const &key) const
-    {
-        // Look for the value in the latest process that has it in its configuration
-        auto const &history = run.processHistory();
-        for (auto it = history.rbegin(); it != history.rend(); ++it) {
-            fhicl::ParameterSet pset;
-            if (!fhicl::ParameterSetRegistry::get(it->parameterSetID(), pset)) continue;
-            double value = 0.;
-            if (pset.get_if_present<double>(key, value)) {
-                mf::LogInfo("SolarEvent") << "Using " << key << " = " << value << " from process " << it->processName();
-                return value;
-            }
-        }
-        throw cet::exception("SolarEvent") << key << " not found in the configuration history of the input file.\n";
-    }
-
-    //--------------------------------------------------------------------------
     void SolarEvent::beginRun(art::Run &run)
     {
         if (fFlashMatchBy != "maximumlikelihood" || fLikelihoodComputerSet) return;
 
-        art::ServiceHandle<geo::Geometry> geom;
-        std::string geoName = geom->DetectorName();
-        std::string geom_identifier;
-        if (geoName.find("dune10kt") != std::string::npos) {
-          geom_identifier = "dune10kt";
-        }
-        else if(geoName.find("dunevd10kt") != std::string::npos) {
-          geom_identifier = "dunevd10kt";
-        }
-        else {
-          throw cet::exception("SolarEvent") << "Geometry " << geoName << " not supported. Only dune10kt and dunevd10kt are supported.\n";
-        }
-        const double scintYield = GetSimulationParameter(run, "services.LArPropertiesService.ElectronScintYield"); // [photons/MeV]
-        const double pde = GetSimulationParameter(run, "services.OpDetResponseInterface.QuantumEfficiency");
-        const double driftVelocity = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().DriftVelocity(); // [cm/us]
-        const double electronLifetime = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().ElectronLifetime(); // [us]
-        lowe->SetLikelihoodComputer(scintYield, pde, geom_identifier, fLikelihoodComputer, fLikelihoodInputDir, fTrendThreshold, driftVelocity, electronLifetime, fChargeToEnergy);
+        lowe->SetLikelihoodComputer(run, moduleDescription().processName(), fLikelihoodInputDir, fLikelihoodComputer);
         fLikelihoodComputerSet = true;
     }
 

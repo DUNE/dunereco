@@ -3,6 +3,9 @@
 #include "LowECluster.h"
 #include "lardataobj/RecoBase/OpFlash.h"
 #include <TEfficiency.h>
+#include <TParameter.h>
+#include "canvas/Persistency/Provenance/ProcessHistory.h"
+#include "fhiclcpp/ParameterSetRegistry.h"
 // move WireReadout.h here to avoid problem with range when building root dictionary
 #include "larcore/Geometry/Geometry.h"
 #include "larcorealg/Geometry/GeometryCore.h"
@@ -1945,28 +1948,75 @@ float LowEUtils::GetLikelihoodFlashMatch(
     }
   }
   
-  void LowEUtils::SetLikelihoodComputer(
-    const double& scint_yield,
-    const double& pde,
-    const std::string& geom_identifier,
-    LikelihoodComputer& likelihood_computer,
-    const std::string& input_dir,
-    double trend_thr,
-    double drift_velocity,
-    double electron_lifetime,
-    double charge_to_energy)
+  double LowEUtils::GetSimulationParameter(
+    const art::Run& run,
+    const std::string& current_process,
+    const std::string& key)
   {
-    double LY_times_PDE = scint_yield*pde;
-    TFile* parametrizer_file = TFile::Open((input_dir+"MLL_Parametrizer_"+geom_identifier+".root").c_str(), "READ");
-    if (!parametrizer_file || parametrizer_file->IsZombie()) {
-      throw cet::exception("LowEUtils") << "Cannot open " << input_dir << "MLL_Parametrizer_" << geom_identifier << ".root\n";
+    auto const& history = run.processHistory();
+    for (auto it = history.rbegin(); it != history.rend(); ++it) {
+      if (it->processName() == current_process) continue;
+      fhicl::ParameterSet pset;
+      if (!fhicl::ParameterSetRegistry::get(it->parameterSetID(), pset)) continue;
+      double value = 0.;
+      if (pset.get_if_present<double>(key, value)) {
+        mf::LogInfo("LowEUtils") << "Using " << key << " = " << value << " from process " << it->processName();
+        return value;
+      }
     }
-    TF1* f_RecoExpDistr       = static_cast<TF1*>(parametrizer_file->Get("f_RecoExpDistr"));
-    TF1* f_par1_trend         = static_cast<TF1*>(parametrizer_file->Get("f_par1_trend"));
-    TF1* f_par2_trend         = static_cast<TF1*>(parametrizer_file->Get("f_par2_trend"));
-    TGraphErrors* g_par1      = static_cast<TGraphErrors*>(parametrizer_file->Get("g_par1"));
-    TGraphErrors* g_par2      = static_cast<TGraphErrors*>(parametrizer_file->Get("g_par2"));
-    TEfficiency* he_hit_prob = static_cast<TEfficiency*>(parametrizer_file->Get("he_hit_prob"));
+    throw cet::exception("LowEUtils") << key << " not found in the configuration history of the input file.\n";
+  }
+
+  template <typename T>
+  static T* GetFromFile(TFile& file, const char* name)
+  {
+    T* object = file.Get<T>(name);
+    if (!object) {
+      throw cet::exception("LowEUtils") << name << " not found in " << file.GetName() << "\n";
+    }
+    return object;
+  }
+
+  void LowEUtils::SetLikelihoodComputer(
+    const art::Run& run,
+    const std::string& current_process,
+    const std::string& input_dir,
+    LikelihoodComputer& likelihood_computer)
+  {
+    const std::string geo_name = art::ServiceHandle<geo::Geometry>()->DetectorName();
+    std::string geom_identifier;
+    if (geo_name.find("dune10kt") != std::string::npos) {
+      geom_identifier = "dune10kt";
+    }
+    else if (geo_name.find("dunevd10kt") != std::string::npos) {
+      geom_identifier = "dunevd10kt";
+    }
+    else {
+      throw cet::exception("LowEUtils") << "Geometry " << geo_name << " not supported. Only dune10kt and dunevd10kt are supported.\n";
+    }
+
+    const double scint_yield = GetSimulationParameter(run, current_process, "services.LArPropertiesService.ElectronScintYield"); // [photons/MeV]
+    const double pde = GetSimulationParameter(run, current_process, "services.OpDetResponseInterface.QuantumEfficiency");
+    const double electron_lifetime = GetSimulationParameter(run, current_process, "services.DetectorPropertiesService.Electronlifetime"); // [us]
+    const double drift_velocity = art::ServiceHandle<detinfo::DetectorPropertiesService const>()->DataForJob().DriftVelocity(); // [cm/us]
+    const double LY_times_PDE = scint_yield*pde;
+
+    TDirectory::TContext directory_context; // Restores gDirectory when the function returns
+    const std::string parametrizer_name = input_dir+"MLL_Parametrizer_"+geom_identifier+".root";
+    std::unique_ptr<TFile> parametrizer_file(TFile::Open(parametrizer_name.c_str(), "READ"));
+    if (!parametrizer_file || parametrizer_file->IsZombie()) {
+      throw cet::exception("LowEUtils") << "Cannot open " << parametrizer_name << "\n";
+    }
+    // TF1 and TGraphErrors are not owned by the file and outlive it
+    TF1* f_RecoExpDistr       = GetFromFile<TF1>(*parametrizer_file, "f_RecoExpDistr");
+    TF1* f_par1_trend         = GetFromFile<TF1>(*parametrizer_file, "f_par1_trend");
+    TF1* f_par2_trend         = GetFromFile<TF1>(*parametrizer_file, "f_par2_trend");
+    TGraphErrors* g_par1      = GetFromFile<TGraphErrors>(*parametrizer_file, "g_par1");
+    TGraphErrors* g_par2      = GetFromFile<TGraphErrors>(*parametrizer_file, "g_par2");
+    TEfficiency* he_hit_prob  = GetFromFile<TEfficiency>(*parametrizer_file, "he_hit_prob");
+    he_hit_prob->SetDirectory(nullptr); // Otherwise closing the file deletes it
+    const double trend_thr        = GetFromFile<TParameter<double>>(*parametrizer_file, "trend_thr")->GetVal();        // [PE]
+    const double charge_to_energy = GetFromFile<TParameter<double>>(*parametrizer_file, "charge_to_energy")->GetVal(); // [MeV/(ADC*tick)]
 
     likelihood_computer = LikelihoodComputer(
       TString((input_dir+"dunevis_"+geom_identifier+".root").c_str()),      // Visibility file name

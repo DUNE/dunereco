@@ -33,8 +33,6 @@ solar_event_dune10kt_1x2x6:
     FlashMatchByPELightMapExponent: 1        # Exponent for PE light map matching.
 
     # LikelihoodInputDir: ""                 # Required when FlashMatchBy is "maximumlikelihood": directory with the MLL_Parametrizer_* and dunevis_* input files.
-    TrendThreshold: 20.0                    # Transition value [PE] to use extrapolated PDF parameters in the maximumlikelihood alg.
-    ChargeToEnergy: 8.8e-3                  # Charge-to-energy factor [MeV/(ADC*tick)] of the maximumlikelihood energy estimate.
     Debug: true
 }
 

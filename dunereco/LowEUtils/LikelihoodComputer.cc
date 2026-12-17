@@ -1,20 +1,27 @@
 #include "LikelihoodComputer.h"
 #include "TLeaf.h"
+#include <memory>
 
 void LikelihoodComputer::setprivatemembers()
 {
-  TFile* visibility_file = TFile::Open(visibility_file_name, "READ");
+  TDirectory::TContext directory_context; // Restores gDirectory when the function returns
+  std::unique_ptr<TFile> visibility_file(TFile::Open(visibility_file_name, "READ"));
   if (!visibility_file || visibility_file->IsZombie()) {
     throw std::runtime_error("LikelihoodComputer: cannot open visibility file " + std::string(visibility_file_name.Data()));
   }
+  auto get = [&visibility_file](const char* name) {
+    TObject* object = visibility_file->Get(name);
+    if (!object) throw std::runtime_error("LikelihoodComputer: " + std::string(name) + " not found in " + visibility_file->GetName());
+    return object;
+  };
 
-  hgrid[0] = (TH1D*)visibility_file->Get("photovisAr/hgrid0")->Clone("hclone_hgrid0");
-  hgrid[1] = (TH1D*)visibility_file->Get("photovisAr/hgrid1")->Clone("hclone_hgrid1");
-  hgrid[2] = (TH1D*)visibility_file->Get("photovisAr/hgrid2")->Clone("hclone_hgrid2");
-  for (auto h : hgrid) h->SetDirectory(nullptr); // Otherwise visibility_file->Close() deletes the clones
+  hgrid[0] = (TH1D*)get("photovisAr/hgrid0")->Clone("hclone_hgrid0");
+  hgrid[1] = (TH1D*)get("photovisAr/hgrid1")->Clone("hclone_hgrid1");
+  hgrid[2] = (TH1D*)get("photovisAr/hgrid2")->Clone("hclone_hgrid2");
+  for (auto h : hgrid) h->SetDirectory(nullptr); // Otherwise closing the file deletes the clones
   voxel_width = kVoxelEdgeFactor*hgrid[0]->GetBinWidth(1); // Margin to avoid edge effects in the visibility map
 
-  TTree* tDimensions = (TTree*)visibility_file->Get("photovisAr/tDimensions");
+  TTree* tDimensions = (TTree*)get("photovisAr/tDimensions");
   Double_t coor_dim[3] = {0.};
   tDimensions->SetBranchAddress("dimension", coor_dim);
   tDimensions->GetEntry(0);
@@ -22,12 +29,14 @@ void LikelihoodComputer::setprivatemembers()
   tDimensions->GetEntry(1);
   tpc_max[0] = float(coor_dim[0]); tpc_max[1] = float(coor_dim[1]); tpc_max[2] = float(coor_dim[2]); // x,y,z
 
+  // HD: anode_x is the central APA (x = 0) and clusters are placed in the x < 0 drift volume.
+  // The light map is symmetric about the APA plane, so this also holds for the x > 0 volume.
   if (geom_identifier == "dune10kt")        anode_x = tpc_max[0]+tpc_min[0];
   else if (geom_identifier == "dunevd10kt") anode_x = tpc_max[0];
   else throw std::runtime_error("LikelihoodComputer: unknown geom_identifier " + geom_identifier + ". Supported values are: dune10kt, dunevd10kt.");
   cryo_to_tpc = GetCryoToTPCMap(hgrid, tpc_min, tpc_max);
 
-  TTree* photoVisMap = (TTree*)visibility_file->Get("photovisAr/photoVisMap");
+  TTree* photoVisMap = (TTree*)get("photovisAr/photoVisMap");
   const size_t n_entriesmap = photoVisMap->GetEntries();
   TBranch* b_opDet_visDirect = photoVisMap->GetBranch("opDet_visDirect");
   n_opdet = b_opDet_visDirect->GetLeaf("opDet_visDirect")->GetLen();
@@ -63,6 +72,9 @@ float LikelihoodComputer::GetNegativeLogLikelihoodMatch(const solar::LowECluster
   vertex_coor[1] = std::max(vertex_coor[1], tpc_min[1]+voxel_width); vertex_coor[1] = std::min(vertex_coor[1], tpc_max[1]-voxel_width);
   vertex_coor[2] = std::max(vertex_coor[2], tpc_min[2]+voxel_width); vertex_coor[2] = std::min(vertex_coor[2], tpc_max[2]-voxel_width);
   int tpc_index = GetTPCIndex(vertex_coor, hgrid, cryo_to_tpc);
+  if (tpc_index < 0) {
+    throw std::runtime_error("LikelihoodComputer: vertex (" + std::to_string(vertex_coor[0]) + ", " + std::to_string(vertex_coor[1]) + ", " + std::to_string(vertex_coor[2]) + ") is outside the visibility map.");
+  }
 
   if (n_opdet != pds_cluster.PEs().size()){
     throw std::runtime_error("LikelihoodComputer: number of optical detectors in visibility file (" + std::to_string(n_opdet) + ") does not match the number of optical detectors in the OpFlash (" + std::to_string(pds_cluster.PEs().size()) + ").");
