@@ -4,6 +4,7 @@
 #include "lardataobj/RecoBase/OpFlash.h"
 #include <TEfficiency.h>
 #include <TParameter.h>
+#include <filesystem>
 #include "canvas/Persistency/Provenance/ProcessHistory.h"
 #include "fhiclcpp/ParameterSetRegistry.h"
 // move WireReadout.h here to avoid problem with range when building root dictionary
@@ -1847,7 +1848,7 @@ float LowEUtils::GetLikelihoodFlashMatch(
     const double LY_times_PDE = scint_yield*pde;
 
     TDirectory::TContext directory_context; // Restores gDirectory when the function returns
-    const std::string parametrizer_name = input_dir+"MLL_Parametrizer_"+geom_identifier+".root";
+    const std::string parametrizer_name = std::filesystem::path(input_dir) / ("MLL_Parametrizer_"+geom_identifier+".root");
     std::unique_ptr<TFile> parametrizer_file(TFile::Open(parametrizer_name.c_str(), "READ"));
     if (!parametrizer_file || parametrizer_file->IsZombie()) {
       throw cet::exception("LowEUtils") << "Cannot open " << parametrizer_name << "\n";
@@ -1864,7 +1865,7 @@ float LowEUtils::GetLikelihoodFlashMatch(
     const double charge_to_energy = GetFromFile<TParameter<double>>(*parametrizer_file, "charge_to_energy")->GetVal(); // [MeV/(ADC*tick)]
 
     likelihood_computer = LikelihoodComputer(
-      TString((input_dir+"dunevis_"+geom_identifier+".root").c_str()),      // Visibility file name
+      TString((std::filesystem::path(input_dir) / ("dunevis_"+geom_identifier+".root")).c_str()),      // Visibility file name
       geom_identifier,         // Geometry identifier
       LY_times_PDE,          // Light yield times photo detector efficiency
       he_hit_prob,           // Reconstruction probability TEfficiency
